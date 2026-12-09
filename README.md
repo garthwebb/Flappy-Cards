@@ -26,7 +26,7 @@ The iOS app lives in `App/`. It needs Xcode 16 or later (the project uses folder
 
 1. Open `App/FlappyCards.xcodeproj` in Xcode. It picks up `FlappyCardsCore` from the repo root as a local package.
 2. Pick an iPhone simulator in the toolbar and press Run (Cmd-R).
-3. To run on your own iPhone: select the FlappyCards target, open Signing & Capabilities, choose your team, and change the bundle ID if Xcode says it's taken. Then pick your phone as the run destination.
+3. To run on your iPhone: the project is set to team N297J6DBN7. Turn on Developer Mode on the phone, pick it as the run destination, and trust the developer under Settings > General > VPN & Device Management on first launch. Anyone on another team changes it under Signing & Capabilities.
 
 From the command line:
 
