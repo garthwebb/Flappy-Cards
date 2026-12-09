@@ -1,0 +1,325 @@
+/// Where a game is in its turn loop.
+///
+/// The design's `revealing -> awaitingPlay -> (drawing)* -> resolving -> revealing`
+/// loop maps onto this as follows: `revealing` waits for the UI to finish showing
+/// the new pipe and call `startTurn()`; drawing happens inside `awaitingPlay`;
+/// resolving happens inside `apply(_:)` and is reported through `GameEvent`s.
+public enum Phase: Hashable, Codable, Sendable {
+    /// A new distance is showing; the timer has not started.
+    case revealing
+    /// The timer is running and the engine accepts draws and plays.
+    case awaitingPlay
+    case won(WinReason)
+    case lost(LossReason)
+
+    public var isOver: Bool {
+        switch self {
+        case .won, .lost: true
+        case .revealing, .awaitingPlay: false
+        }
+    }
+}
+
+public enum WinReason: Hashable, Codable, Sendable {
+    /// Cleared the last pipe.
+    case courseCleared
+    /// Played the last card in the hand ("Clean Hands").
+    case cleanHands
+}
+
+public enum LossReason: Hashable, Codable, Sendable {
+    /// The turn timer ran out.
+    case timeout
+    /// No legal play, and the flap deck and discard are both empty.
+    case outOfCards
+}
+
+/// Things that happened, in order, for the UI to animate and the simulator to count.
+public enum GameEvent: Hashable, Sendable {
+    case turnStarted(distance: Int, timeLimit: Double?)
+    case drew(Card)
+    case reshuffled(cardCount: Int)
+    case played(Play)
+    case pipeCleared(distance: Int, points: Int)
+    case achievementUnlocked(Achievement, points: Int)
+    case won(WinReason, bonus: Int)
+    case lost(LossReason)
+}
+
+/// The full state of one game of Flappy Cards, with the rules that change it.
+///
+/// `Game` is a value type: copy it to explore "what if" lines (bots, hints)
+/// without touching the real game. It never reads a clock; the caller reports
+/// elapsed time through `advanceTime(by:)`, so the UI, tests and the simulator
+/// all drive time the same way.
+///
+/// Typical loop:
+/// ```swift
+/// var game = Game(config: .standard(.normal))
+/// game.startTurn()                 // after the reveal animation
+/// game.advanceTime(by: dt)         // every frame
+/// try game.draw()                  // player taps the flap deck
+/// try game.apply(.difference(rear: three, front: eight))
+/// ```
+public struct Game: Hashable, Codable, Sendable {
+    public let config: GameConfig
+    public private(set) var phase: Phase
+
+    /// Face-down pipe cards; `last` is the face-up target card on top of the deck.
+    public private(set) var pipeDeck: [Card]
+    /// Cleared pipe cards; `last` is where the bird is now.
+    public private(set) var pipeTrack: [Card]
+    /// Face-down flap cards; `last` is the next card drawn.
+    public private(set) var flapDeck: [Card]
+    public private(set) var discard: [Card]
+    public private(set) var hand: [Card]
+
+    public private(set) var pipesCleared = 0
+    /// Time limit of the current turn, or `nil` when untimed or not yet started.
+    public private(set) var timeLimit: Double?
+    /// Seconds left this turn, or `nil` when untimed or not yet started.
+    public private(set) var timeRemaining: Double?
+
+    public private(set) var score = Score()
+    public private(set) var stats = GameStats()
+
+    private var rng: SeededGenerator
+
+    /// Shuffles, deals, and flips the first two pipe cards. The game starts in
+    /// `.revealing`; call `startTurn()` to start the clock.
+    ///
+    /// - Parameter seed: fixes the shuffle for reproducible games. Omit for a random game.
+    public init(config: GameConfig = .standard(), seed: UInt64? = nil) {
+        precondition(config.pipeDeck.count >= 2, "The pipe deck needs at least 2 cards")
+        precondition(config.handSize >= 1, "The hand size must be at least 1")
+        self.config = config
+        self.rng = seed.map(SeededGenerator.init(seed:)) ?? SeededGenerator()
+
+        var pipes = config.pipeDeck.makeCards(firstID: 0)
+        var flaps = config.flapDeck.makeCards(firstID: 10_000)
+        pipes.shuffle(using: &rng)
+        flaps.shuffle(using: &rng)
+
+        let dealt = min(config.handSize, flaps.count)
+        hand = Array(flaps.suffix(dealt).reversed())
+        flaps.removeLast(dealt)
+
+        pipeTrack = [pipes.removeLast()]
+        pipeDeck = pipes
+        flapDeck = flaps
+        discard = []
+        phase = .revealing
+    }
+
+    /// Builds a game from explicit piles, for tests and puzzle setups.
+    /// Arrays are bottom-to-top: `last` is the top card.
+    public init(
+        config: GameConfig = .standard(),
+        pipeDeck: [Card],
+        pipeTrack: [Card],
+        flapDeck: [Card],
+        hand: [Card],
+        discard: [Card] = [],
+        seed: UInt64 = 0
+    ) {
+        precondition(!pipeDeck.isEmpty && !pipeTrack.isEmpty, "Need a pipe deck top and a track top")
+        self.config = config
+        self.rng = SeededGenerator(seed: seed)
+        self.pipeDeck = pipeDeck
+        self.pipeTrack = pipeTrack
+        self.flapDeck = flapDeck
+        self.hand = hand
+        self.discard = discard
+        self.phase = .revealing
+    }
+
+    // MARK: - Reading the table
+
+    /// The face-up pipe card on the deck: the gap the bird must reach.
+    public var targetPipe: Card? { pipeDeck.last }
+    /// The top of the pipe track: where the bird is now.
+    public var currentPipe: Card? { pipeTrack.last }
+
+    /// Target minus current. Positive flaps up, negative dives down.
+    public var distance: Int? {
+        guard let target = targetPipe, let current = currentPipe else { return nil }
+        return target.value - current.value
+    }
+
+    /// Pipes left to clear, including the one showing.
+    public var pipesRemaining: Int { pipeDeck.count }
+
+    /// True if a draw would give a card (possibly after reshuffling the discard).
+    public var canDraw: Bool { !flapDeck.isEmpty || !discard.isEmpty }
+
+    /// Every legal play for the current distance with the current hand.
+    public var legalPlays: [Play] {
+        guard let distance else { return [] }
+        return Rules.legalPlays(distance: distance, hand: hand, config: config)
+    }
+
+    /// Whether any legal play exists right now.
+    public var hasLegalPlay: Bool {
+        guard let distance else { return false }
+        return Rules.hasLegalPlay(distance: distance, hand: hand, config: config)
+    }
+
+    // MARK: - Actions
+
+    /// Starts the turn for the pipe now showing: sets and starts the timer.
+    @discardableResult
+    public mutating func startTurn() -> [GameEvent] {
+        guard phase == .revealing, let distance else { return [] }
+        phase = .awaitingPlay
+        stats.turns += 1
+        stats.drawsThisTurn = 0
+        timeLimit = config.timer?.limit(pipesCleared: pipesCleared)
+        timeRemaining = timeLimit
+        var events: [GameEvent] = [.turnStarted(distance: distance, timeLimit: timeLimit)]
+        checkStuck(&events)
+        return events
+    }
+
+    /// Runs the turn clock. The clock keeps running while the player draws.
+    /// Ends the game with `.timeout` when time runs out. Does nothing when
+    /// untimed or not awaiting a play.
+    @discardableResult
+    public mutating func advanceTime(by seconds: Double) -> [GameEvent] {
+        guard phase == .awaitingPlay, let remaining = timeRemaining else { return [] }
+        let left = remaining - seconds
+        if left <= 0 {
+            timeRemaining = 0
+            phase = .lost(.timeout)
+            return [.lost(.timeout)]
+        }
+        timeRemaining = left
+        return []
+    }
+
+    /// Draws one flap card into the hand. Allowed any time during a turn, even
+    /// with a legal play in hand. If the flap deck is empty, the discard is
+    /// shuffled to form a new one first.
+    @discardableResult
+    public mutating func draw() throws -> [GameEvent] {
+        guard phase == .awaitingPlay else { throw GameError.notAwaitingPlay }
+        var events: [GameEvent] = []
+        if flapDeck.isEmpty {
+            guard !discard.isEmpty else { throw GameError.nothingToDraw }
+            flapDeck = discard
+            discard = []
+            flapDeck.shuffle(using: &rng)
+            stats.reshuffles += 1
+            events.append(.reshuffled(cardCount: flapDeck.count))
+        }
+        let card = flapDeck.removeLast()
+        hand.append(card)
+        stats.totalDraws += 1
+        stats.drawsThisTurn += 1
+        stats.maxDrawsInTurn = max(stats.maxDrawsInTurn, stats.drawsThisTurn)
+        events.append(.drew(card))
+        checkStuck(&events)
+        return events
+    }
+
+    /// Checks a play without changing anything. Throws the reason it is illegal.
+    public func validate(_ play: Play) throws {
+        guard phase == .awaitingPlay, let distance else { throw GameError.notAwaitingPlay }
+        try Rules.validate(play, distance: distance, hand: hand, config: config)
+    }
+
+    public func isLegal(_ play: Play) -> Bool {
+        (try? validate(play)) != nil
+    }
+
+    /// Plays cards to clear the current pipe. A refused play changes nothing
+    /// except `stats.rejectedPlays`; the player has only lost time.
+    @discardableResult
+    public mutating func apply(_ play: Play) throws -> [GameEvent] {
+        do {
+            try validate(play)
+        } catch {
+            if phase == .awaitingPlay { stats.rejectedPlays += 1 }
+            throw error
+        }
+        guard let distance else { throw GameError.notAwaitingPlay }
+
+        var events: [GameEvent] = [.played(play)]
+
+        // Played cards go to the discard.
+        for card in play.cards {
+            if let index = hand.firstIndex(of: card) { hand.remove(at: index) }
+            discard.append(card)
+        }
+
+        // Points for the pipe.
+        var points = config.scoring.perPipe
+        score.pipePoints += config.scoring.perPipe
+        if let remaining = timeRemaining {
+            let timePoints = config.scoring.perSecondLeft * Int(remaining.rounded(.down))
+            score.timePoints += timePoints
+            points += timePoints
+        }
+        events.append(.pipeCleared(distance: distance, points: points))
+
+        // Streaks and achievements.
+        stats.noDrawStreak = stats.drawsThisTurn == 0 ? stats.noDrawStreak + 1 : 0
+        stats.twoCardStreak = play.isTwoCard ? stats.twoCardStreak + 1 : 0
+        for achievement in earnedAchievements(play: play, distance: distance) {
+            unlock(achievement, into: &events)
+        }
+
+        // The bird moves to the target pipe; the next one is revealed.
+        pipeTrack.append(pipeDeck.removeLast())
+        pipesCleared += 1
+        timeLimit = nil
+        timeRemaining = nil
+
+        if hand.isEmpty {
+            win(.cleanHands, into: &events)
+        } else if pipeDeck.isEmpty {
+            win(.courseCleared, into: &events)
+        } else {
+            phase = .revealing
+        }
+        return events
+    }
+
+    // MARK: - Private
+
+    private func earnedAchievements(play: Play, distance: Int) -> [Achievement] {
+        let thresholds = config.achievements
+        var earned: [Achievement] = []
+        if stats.noDrawStreak >= thresholds.noDrawsStreak { earned.append(.noDraws) }
+        if distance == 0, case .difference = play { earned.append(.shedPair) }
+        if let remaining = timeRemaining, remaining < thresholds.clutchSeconds { earned.append(.clutch) }
+        if abs(distance) >= thresholds.bigFlapDistance { earned.append(.bigFlap) }
+        if stats.twoCardStreak >= thresholds.twoCardStreak { earned.append(.twoCardStreak) }
+        if distance < 0, case .difference = play { earned.append(.deepDive) }
+        return earned
+    }
+
+    private mutating func unlock(_ achievement: Achievement, into events: inout [GameEvent]) {
+        guard !score.achievements.contains(achievement) else { return }
+        score.achievements.insert(achievement)
+        let points = config.scoring.achievementBonus[achievement, default: 0]
+        score.achievementPoints += points
+        events.append(.achievementUnlocked(achievement, points: points))
+    }
+
+    private mutating func win(_ reason: WinReason, into events: inout [GameEvent]) {
+        let bonus = switch reason {
+        case .courseCleared: config.scoring.courseClearBonus
+        case .cleanHands: config.scoring.cleanHandsBonus
+        }
+        score.winBonus = bonus
+        phase = .won(reason)
+        events.append(.won(reason, bonus: bonus))
+    }
+
+    /// Loses the game if no play is possible and there is nothing left to draw.
+    private mutating func checkStuck(_ events: inout [GameEvent]) {
+        guard phase == .awaitingPlay, !canDraw, !hasLegalPlay else { return }
+        phase = .lost(.outOfCards)
+        events.append(.lost(.outOfCards))
+    }
+}
