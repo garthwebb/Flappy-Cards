@@ -2,11 +2,23 @@
 
 Status: draft for review. Companion to [RULES.md](RULES.md).
 
+## Concept
+
+Flappy Cards is a card game homage to Flappy Bird, and the joke is the point. Flappy Bird is a famously frantic one-tap arcade game, about the least card-game-like thing there is. We turn it into a card game anyway and keep it just as frantic: a bird, a run of pipes, the ground waiting below, and a clock that never stops. The comparison should be obvious in the first second of play.
+
+Familiar tropes we keep on purpose:
+
+- A small bird flapping through gaps between pairs of pipes.
+- Pipes at varying heights, with the course scrolling sideways.
+- The ground below, and the instant crash when you miss.
+- The one-more-try loop: short runs, a quick restart, a score to beat.
+- Fast, punchy feedback on every flap.
+
 ## Pillars
 
 1. **Fast.** A turn should take a few seconds. Every interaction is one drag or one tap.
 2. **Readable at a glance.** The scene shows the distance as a height difference, and the cards show the math. You should be able to see a play before you do the arithmetic.
-3. **Original look.** The genre is tap-to-fly through pipes, but the characters, art, sounds, and names are our own. No borrowed sprites, colors, or logos from existing games.
+3. **Proud homage, our own assets.** Lean into the Flappy Bird comparison in the tone, the tropes, and the marketing. Draw our own bird, pipes, backgrounds, and sounds rather than reusing the original sprites or audio.
 
 ## Platform and tech
 
@@ -40,7 +52,7 @@ Status: draft for review. Companion to [RULES.md](RULES.md).
 - **Success:** the bird flaps up or dives down to the gap, passes through, and the course scrolls to the next pipe set.
 - **Failure:** the bird hits the pipe or the ground, with a short crash animation and screen shake, then the game over card.
 - **Zero distance:** the bird glides level through the gap.
-- **Character:** a small origami bird folded from a playing card. Pipes are tall stacks of oversized cards. This ties the theme together and keeps the look our own.
+- **Character:** our own bird, drawn fresh, that reads instantly as a nod to the original. One option is a bird folded from a playing card, with pipes styled as tall card stacks or as classic pipes with card suits on them. To be settled in the art issue.
 
 ## Card interactions
 
@@ -109,3 +121,4 @@ Parameters to sweep: pipe copies per value, flap copies per value, flap value ra
 | "Nothing left to draw" loss | Only when deck and discard are both empty | Sim will show if it can ever happen. May need a reshuffle cap. |
 | Auto resolve vs. confirm button | Auto resolve | Playtest |
 | Course length (pipe deck size) | 20 cards | Target a 1 to 2 minute game |
+| App Store name | "Flappy Cards" | Check before submission: Apple has rejected "Flappy" names in the past, and the Flappy Bird trademark has changed hands. |

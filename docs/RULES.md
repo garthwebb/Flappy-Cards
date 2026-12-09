@@ -4,7 +4,7 @@ Status: draft for review. Numbers marked **[tune]** are starting values that wil
 
 ## Goal
 
-Guide your bird through every pipe in the course. Each pipe sits higher or lower than the last, and you flap the bird there by playing flap cards whose math equals the distance. Play fast: every turn is timed.
+It's Flappy Bird, but with cards. Guide your bird through every pipe in the course. Each pipe sits higher or lower than the last, and you flap the bird there by playing flap cards whose math equals the distance. Play fast: every turn is timed.
 
 ## Components
 
