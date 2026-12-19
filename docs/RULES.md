@@ -1,6 +1,6 @@
 # Flappy Cards: Rules (v1)
 
-Status: v1, after the first playtest (2026-12-18). Changes from v0: only the size of the jump matters, not its direction; wild cards; longer turn timers. Numbers marked **[tune]** are starting values that will be set by simulation and playtesting (see [DESIGN.md](DESIGN.md#open-items-and-tuning)).
+Status: v1, after the first playtest (2026-12-18). Changes from v0: only the size of the jump matters, not its direction; wild cards; up to three cards per play; emptying your hand scores a bonus and deals a fresh hand instead of ending the game; longer turn timers. Numbers marked **[tune]** are starting values that will be set by simulation and playtesting (see [DESIGN.md](DESIGN.md#open-items-and-tuning)).
 
 ## Goal
 
@@ -54,13 +54,18 @@ When a new distance is revealed, the turn timer starts. Make a play whose value 
 | One card | A single card in the play area | the card |
 | Sum of two | Two cards spread apart, not touching | a + b |
 | Difference of two | Two cards overlapped, one on top of the other | bigger - smaller |
+| Sum of three | Three cards spread apart | a + b + c |
+| Stack of three | Three cards stacked | first placed - second - third (size only) |
+| Stack plus one | A stack of two, and a card apart | (bigger - smaller) + the card apart |
 | Wild | A wild card on its own | clears any pipe |
 
-To make a jump of 5 (up or down) you could play a 5, a 2 and a 3 apart, or an 8 and a 3 overlapped in either order.
+To make a jump of 5 (up or down) you could play a 5; a 2 and a 3 apart; an 8 and a 3 overlapped in either order; 1, 1 and 3 apart; 10 with 3 then 2 stacked on it; or 9 over 6 plus a 2 apart.
+
+In a stack of three, the first card placed is the base and the next two are subtracted from it, so order matters: 10 - 4 - 5 = 1, but 4 - 10 - 5 = -11 (a jump of 11).
 
 A wild card can't be combined with another card.
 
-At most two cards may be played per turn.
+At most three cards may be played per turn.
 
 ### Zero distance
 
@@ -86,10 +91,9 @@ When your play matches the distance:
 
 ## End of the game
 
-**You win when:**
+**You win when** the pipe deck runs out (you cleared the last pipe).
 
-- the pipe deck runs out (you cleared the last pipe); or
-- you play the last card in your hand.
+**Clean Hands:** when you play the last card in your hand, you score the Clean Hands bonus and are dealt a fresh hand of 7, and the flight goes on. (In v0 this won the game, but with three-card plays it ended most games after about 6 pipes.)
 
 **You lose when:**
 
@@ -102,9 +106,9 @@ The turn timer starts long and gets shorter with each pipe cleared, down to a fl
 
 | Difficulty | Start | Shorter by, per pipe | Floor |
 |---|---|---|---|
-| Easy | 25 s | 0.8 s | 10 s |
-| Normal | 20 s | 0.7 s | 7 s |
-| Hard | 15 s | 0.6 s | 5 s |
+| Easy | 25 s | 0.7 s | 12 s |
+| Normal | 20 s | 0.6 s | 9 s |
+| Hard | 15 s | 0.5 s | 6 s |
 
 v0 used 12/10/8 s starts, which the first playtest found too short, especially with the target number now hidden.
 
@@ -117,7 +121,7 @@ A game ends in a win or a loss, and points come from pipes cleared plus achievem
 | Each pipe cleared | 100 |
 | Time left on the clock when you clear a pipe | 10 per second left, rounded down |
 | Win by clearing the course | 1,000 |
-| Win by emptying your hand ("Clean Hands") | 2,000 |
+| Emptying your hand ("Clean Hands"), each time | 500 |
 
 Candidate achievements (one-off bonuses, list to be finalized):
 
@@ -130,20 +134,20 @@ Candidate achievements (one-off bonuses, list to be finalized):
 
 ## Tuning notes (v1)
 
-From `swift run -c release FlappySim 5000` (5,000 seeded games per setup). A greedy bot sheds as many cards as it can each turn, uses a wild only when it has no other play, and otherwise draws. "Late turns" and "games survived" use a rough human model: 5 s to think plus 1.5 s per card drawn, against each difficulty's timer (v0 timers for the signed rows, v1 timers for the rest).
+From `swift run -c release FlappySim 5000` (5,000 seeded games per setup). A greedy bot sheds as many cards as it can each turn, uses a wild only when it has no other play, and otherwise draws. "Late turns" and "games survived" use a rough human model: 5 s to think plus 1.5 s per card drawn, against each difficulty's timer (v0 timers for the v0 row, v1 timers for the rest).
 
-| Setup | Playable without drawing | Draws/turn | Turns with 3+ draws | Clean Hands wins | Wilds/game | Late turns easy / normal / hard | Games survived easy / normal / hard |
-|---|---|---|---|---|---|---|---|
-| v0: signed, no wilds | 46% | 1.55 | 26% | 42% | 0.0 | 23% / 52% / 71% | 18% / 10% / 5% |
-| signed + negative singles | 47% | 1.42 | 24% | 50% | 0.0 | 21% / 49% / 69% | 24% / 14% / 7% |
-| size only, no wilds | 46% | 1.40 | 23% | 53% | 0.0 | 2% / 7% / 21% | 77% / 49% / 32% |
-| size only + 2 wilds | 45% | 1.33 | 22% | 55% | 0.9 | 1% / 6% / 21% | 81% / 51% / 34% |
-| **v1: size only + 4 wilds** | 44% | 1.28 | 20% | 54% | 1.6 | 1% / 6% / 20% | 83% / 52% / 35% |
-| size only + 6 wilds | 43% | 1.23 | 19% | 56% | 2.2 | 1% / 6% / 20% | 85% / 54% / 37% |
+| Setup | Playable without drawing | Draws/turn | Clean Hands wins | Hands emptied/game | Wilds/game | Pipes/game | Late turns easy / normal / hard | Games survived easy / normal / hard |
+|---|---|---|---|---|---|---|---|---|
+| v0: signed, 2 cards, no wilds | 46% | 1.55 | 42% | 0.4 | 0.0 | 15.4 | 23% / 52% / 71% | 18% / 10% / 5% |
+| size only, 2 cards, 4 wilds, empty hand wins | 44% | 1.28 | 54% | 0.5 | 1.6 | 14.1 | 1% / 3% / 14% | 91% / 65% / 39% |
+| size only, 3 cards, 4 wilds, empty hand wins | 40% | 1.12 | 98% | 1.0 | 0.9 | 6.5 | 0% / 0% / 3% | 100% / 98% / 90% |
+| size only, 3 cards, no wilds, new hand | 46% | 1.22 | 0% | 2.8 | 0.0 | 19.0 | 0% / 3% / 15% | 95% / 59% / 3% |
+| **v1: size only, 3 cards, 4 wilds, new hand** | 44% | 1.03 | 0% | 2.6 | 2.7 | 19.0 | 0% / 2% / 12% | 97% / 68% / 9% |
 
 What this says:
 
-- The longer timers do most of the work on difficulty. The bot's model of a human goes from surviving 10% of normal games to about half.
-- Size only cuts draws by about 10% for the bot. Its bigger effect is on people: no sign to juggle, and adding works for dives.
+- The longer timers do most of the work on difficulty. Per-turn time-outs on normal drop from about half of turns to 2%.
+- Three-card plays make the hand easy to empty. If emptying the hand still won, almost every game would end after about 6 pipes, so v1 deals a fresh hand instead and the full 19-pipe course always gets played.
+- Wilds cut draws per turn by about 15%.
+- "Games survived" on hard is low because the model assumes 5 s of thinking every turn and hard's floor is 6 s. Real players get faster on easy jumps; playtest before trusting that column.
 - The "out of cards" loss never happened in any setup.
-- The bot empties its hand fast (about 3.6 cards at the start of a turn), so about half its wins are Clean Hands. A human who plays less greedily will hold more cards and draw less.

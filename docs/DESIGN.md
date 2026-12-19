@@ -58,9 +58,11 @@ Familiar tropes we keep on purpose:
 
 - **Play a card:** drag it from the hand into the play area.
 - **Sum:** drop a second card in the play area away from the first. The cards sit apart with a visible `+` between them.
+- **Three cards:** up to three cards per play. Three apart add; a third card dropped on a stack of two is subtracted too (first placed is the base); a stack of two plus a card apart adds the stack's size to the card.
 - **Difference:** drop the second card onto the first. It lands in front, offset so both values show, with a `-` badge. The value is the bigger card minus the smaller one, since only the size of the jump matters. Tap a card in the play area to send it back to the hand.
 - **Auto resolve:** as soon as the cards in the play area equal the distance, the play resolves. No confirm button.
-- **Wrong play:** if two cards are down and don't match, they shake and stay in place, and the player can drag one back or swap. Only time is lost.
+- **Wrong play:** if three cards are down and don't match, they shake and stay in place, and the player can drag one back. With one or two cards down nothing happens, since a third card may finish the play. Only time is lost.
+- **Missed play:** if the timer runs out while the hand held a legal play, the simplest one pops up out of the hand, highlighted, before the results card.
 - **Draw:** tap the flap deck. One card per tap.
 - **Pass:** on a zero distance, a Pass button appears next to the play area.
 - **Wild:** a wild card dropped in the play area on its own clears the pipe.

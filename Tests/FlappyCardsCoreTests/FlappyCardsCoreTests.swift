@@ -289,10 +289,10 @@ final class TimerTests: XCTestCase {
     func testTimerShrinksToFloor() {
         let timer = Difficulty.normal.timer
         XCTAssertEqual(timer.limit(pipesCleared: 0), 20)
-        XCTAssertEqual(timer.limit(pipesCleared: 5), 16.5, accuracy: 1e-9)
-        XCTAssertEqual(timer.limit(pipesCleared: 100), 7)
+        XCTAssertEqual(timer.limit(pipesCleared: 5), 17, accuracy: 1e-9)
+        XCTAssertEqual(timer.limit(pipesCleared: 100), 9)
         XCTAssertEqual(Difficulty.easy.timer.limit(pipesCleared: 0), 25)
-        XCTAssertEqual(Difficulty.hard.timer.limit(pipesCleared: 50), 5)
+        XCTAssertEqual(Difficulty.hard.timer.limit(pipesCleared: 50), 6)
     }
 
     func testTimeoutLoses() {
@@ -493,10 +493,11 @@ final class SizeOnlyAndWildTests: XCTestCase {
             let hand = (0..<Int.random(in: 0...6, using: &rng)).map { _ in make(Int.random(in: 0...15, using: &rng)) }
             let distance = Int.random(in: -9...9, using: &rng)
             for rule in [DistanceRule.signed, .magnitude] {
-                for negatives in [false, true] {
+                for (negatives, maxCards) in [(false, 2), (true, 2), (false, 3), (true, 3)] {
                     var config = untimedV1
                     config.distanceRule = rule
                     config.allowNegativeSingles = negatives
+                    config.maxCardsPerPlay = maxCards
                     let plays = Rules.legalPlays(distance: distance, hand: hand, config: config)
                     XCTAssertEqual(!plays.isEmpty, Rules.hasLegalPlay(distance: distance, hand: hand, config: config),
                                    "hand \(hand.map(\.value)) distance \(distance) rule \(rule)")
@@ -508,3 +509,76 @@ final class SizeOnlyAndWildTests: XCTestCase {
         }
     }
 }
+
+final class ThreeCardTests: XCTestCase {
+    func testThreeCardPlays() {
+        // Track 1, deck 10: a jump of 9.
+        let (game, hand) = makeGame(current: 1, target: 10, hand: [2, 3, 4, 15, 14], config: untimedV1)
+        let two = hand[0], three = hand[1], four = hand[2], fifteen = hand[3], fourteen = hand[4]
+        XCTAssertTrue(game.isLegal(.sumOfThree(two, three, four)), "2 + 3 + 4")
+        XCTAssertTrue(game.isLegal(.stackOfThree(base: fifteen, second: two, third: four)), "15 - 2 - 4")
+        XCTAssertFalse(game.isLegal(.stackOfThree(base: two, second: fifteen, third: four)), "2 - 15 - 4 is 17")
+        XCTAssertFalse(game.isLegal(.stackPlus(rear: fifteen, front: fourteen, plus: four)), "|15 - 14| + 4 is 5")
+        XCTAssertFalse(game.isLegal(.stackPlus(rear: fourteen, front: two, plus: three)), "12 + 3 is 15")
+        XCTAssertFalse(game.legalPlays.contains { $0.cards.count < 3 }, "Only three-card plays make 9 here")
+    }
+
+    func testStackPlusUsesTheStacksSize() {
+        // Track 2, deck 9: a jump of 7. A 3 under a 8 is 5 either way, plus a 2 apart.
+        let (game, hand) = makeGame(current: 2, target: 9, hand: [3, 8, 2], config: untimedV1)
+        XCTAssertTrue(game.isLegal(.stackPlus(rear: hand[0], front: hand[1], plus: hand[2])))
+        XCTAssertTrue(game.isLegal(.stackPlus(rear: hand[1], front: hand[0], plus: hand[2])))
+        XCTAssertTrue(game.hasLegalPlay)
+    }
+
+    func testStackOfThreeOrderMatters() {
+        // A jump of 1: 10 - 4 - 5 = 1, but 4 - 10 - 5 = -11.
+        let (game, hand) = makeGame(current: 5, target: 6, hand: [10, 4, 5], flapDeck: [1], config: untimedV1)
+        XCTAssertTrue(game.isLegal(.stackOfThree(base: hand[0], second: hand[1], third: hand[2])))
+        XCTAssertFalse(game.isLegal(.stackOfThree(base: hand[1], second: hand[0], third: hand[2])))
+    }
+
+    func testV0AllowsTwoCardsOnly() {
+        let (game, hand) = makeGame(current: 1, target: 10, hand: [2, 3, 4], flapDeck: [1])
+        XCTAssertThrowsError(try game.validate(.sumOfThree(hand[0], hand[1], hand[2]))) {
+            XCTAssertEqual($0 as? GameError, .tooManyCards)
+        }
+        XCTAssertFalse(game.hasLegalPlay)
+    }
+
+    func testThreeCardsLeaveTheHand() throws {
+        let (start, hand) = makeGame(current: 1, target: 10, upcoming: [3], hand: [2, 3, 4, 9], config: untimedV1)
+        var game = start
+        try game.apply(.sumOfThree(hand[0], hand[1], hand[2]))
+        XCTAssertEqual(game.hand, [hand[3]])
+        XCTAssertEqual(game.discard.count, 3)
+    }
+}
+
+final class CleanHandsRefillTests: XCTestCase {
+    func testEmptyHandDealsAFreshHandAndPlaysOn() throws {
+        var config = untimedV1
+        config.handSize = 3
+        var make = CardMaker()
+        let hand = [make(2)]
+        let deck = make.many([7, 8, 9, 10])
+        var game = Game(config: config, pipeDeck: [make(5), make(3)], pipeTrack: [make(1)],
+                        flapDeck: deck, hand: hand)
+        game.startTurn()
+        let events = try game.apply(.single(hand[0]))
+        XCTAssertEqual(game.phase, .revealing, "The flight goes on")
+        XCTAssertEqual(game.hand.map(\.value), [10, 9, 8])
+        XCTAssertEqual(game.score.cleanHandsPoints, 500)
+        XCTAssertEqual(game.stats.cleanHands, 1)
+        XCTAssertTrue(events.contains(.cleanHands(bonus: 500, newHand: game.hand)))
+    }
+
+    func testEmptyHandOnLastPipeStillClearsTheCourse() throws {
+        let (start, hand) = makeGame(current: 1, target: 3, hand: [2], flapDeck: [4, 5], config: untimedV1)
+        var game = start
+        try game.apply(.single(hand[0]))
+        XCTAssertEqual(game.phase, .won(.courseCleared))
+        XCTAssertEqual(game.score.cleanHandsPoints, 500)
+    }
+}
+

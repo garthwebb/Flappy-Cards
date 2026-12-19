@@ -23,6 +23,12 @@ public struct GameConfig: Hashable, Codable, Sendable {
     /// Wild cards shuffled into the flap deck. A wild played on its own
     /// clears any pipe.
     public var wildCards: Int
+    /// Most cards in one play: 2 (v0) or 3 (three spread, a stack of three,
+    /// or a stack of two plus a card apart).
+    public var maxCardsPerPlay: Int
+    /// v0: emptying the hand wins the game. v1: it scores the Clean Hands
+    /// bonus and deals a fresh hand, and only clearing the course wins.
+    public var cleanHandsEndsGame: Bool
 
     public init(
         pipeDeck: DeckComposition = .uniform(maxValue: 10, copies: 2),
@@ -33,7 +39,9 @@ public struct GameConfig: Hashable, Codable, Sendable {
         achievements: AchievementConfig = AchievementConfig(),
         allowNegativeSingles: Bool = false,
         distanceRule: DistanceRule = .magnitude,
-        wildCards: Int = 4
+        wildCards: Int = 4,
+        maxCardsPerPlay: Int = 3,
+        cleanHandsEndsGame: Bool = false
     ) {
         self.pipeDeck = pipeDeck
         self.flapDeck = flapDeck
@@ -44,11 +52,20 @@ public struct GameConfig: Hashable, Codable, Sendable {
         self.allowNegativeSingles = allowNegativeSingles
         self.distanceRule = distanceRule
         self.wildCards = wildCards
+        self.maxCardsPerPlay = maxCardsPerPlay
+        self.cleanHandsEndsGame = cleanHandsEndsGame
     }
 
-    /// The rules as first written (v0): signed distances, no wild cards.
+    /// The rules as first written (v0): signed distances, no wild cards, two cards at most.
     public static func v0(timer: TimerConfig? = nil) -> GameConfig {
-        GameConfig(timer: timer, distanceRule: .signed, wildCards: 0)
+        GameConfig(
+            timer: timer,
+            scoring: ScoringConfig(cleanHandsBonus: 2_000),
+            distanceRule: .signed,
+            wildCards: 0,
+            maxCardsPerPlay: 2,
+            cleanHandsEndsGame: true
+        )
     }
 
     /// Whether a play worth `value` clears a pipe `distance` away.
@@ -97,9 +114,9 @@ public enum Difficulty: String, CaseIterable, Codable, Sendable {
 
     public var timer: TimerConfig {
         switch self {
-        case .easy: TimerConfig(start: 25, step: 0.8, floor: 10)
-        case .normal: TimerConfig(start: 20, step: 0.7, floor: 7)
-        case .hard: TimerConfig(start: 15, step: 0.6, floor: 5)
+        case .easy: TimerConfig(start: 25, step: 0.7, floor: 12)
+        case .normal: TimerConfig(start: 20, step: 0.6, floor: 9)
+        case .hard: TimerConfig(start: 15, step: 0.5, floor: 6)
         }
     }
 }
@@ -111,7 +128,7 @@ public struct ScoringConfig: Hashable, Codable, Sendable {
     public var perSecondLeft: Int
     /// Bonus for winning by clearing the course.
     public var courseClearBonus: Int
-    /// Bonus for winning by emptying the hand ("Clean Hands").
+    /// Bonus for emptying the hand ("Clean Hands"): a win in v0, a mid-game bonus in v1.
     public var cleanHandsBonus: Int
     /// One-off bonus for each achievement. Missing entries score 0.
     public var achievementBonus: [Achievement: Int]
@@ -120,7 +137,7 @@ public struct ScoringConfig: Hashable, Codable, Sendable {
         perPipe: Int = 100,
         perSecondLeft: Int = 10,
         courseClearBonus: Int = 1_000,
-        cleanHandsBonus: Int = 2_000,
+        cleanHandsBonus: Int = 500,
         achievementBonus: [Achievement: Int] = Dictionary(uniqueKeysWithValues: Achievement.allCases.map { ($0, 250) })
     ) {
         self.perPipe = perPipe

@@ -92,8 +92,9 @@ struct TitleView: View {
 
                 VStack(alignment: .leading, spacing: 6) {
                     howTo("arrow.up.and.down", "Read the cards on the pipes. Make the jump between them: 8 to 3 is 5, up or down.")
-                    howTo("plus", "Cards apart add. Tap a card to drop it in.")
-                    howTo("minus", "Drag a card on top of another to subtract.")
+                    howTo("plus", "Play up to 3 cards. Cards apart add. Tap a card to drop it in.")
+                    howTo("minus", "Drag a card on top of another to subtract, in the order you stack them.")
+                    howTo("hand.raised", "Empty your hand for a bonus and a fresh deal.")
                     howTo("star.fill", "A wild card clears any pipe on its own.")
                     howTo("rectangle.stack", "Stuck? Tap the deck to draw. The clock keeps falling.")
                 }
@@ -151,6 +152,9 @@ struct ResultsView: View {
                 VStack(spacing: 4) {
                     row("Pipes cleared", "\(game.pipesCleared)  (\(score.pipePoints))")
                     row("Time bonus", "\(score.timePoints)")
+                    if score.cleanHandsPoints > 0 {
+                        row("Clean Hands \u{00D7}\(game.stats.cleanHands)", "\(score.cleanHandsPoints)")
+                    }
                     if score.winBonus > 0 { row("Win bonus", "\(score.winBonus)") }
                     if score.achievementPoints > 0 { row("Achievements", "\(score.achievementPoints)") }
                     row("Cards drawn", "\(game.stats.totalDraws)")

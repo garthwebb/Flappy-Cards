@@ -2,14 +2,6 @@ import Foundation
 import Observation
 import FlappyCardsCore
 
-/// How the cards in the play area are arranged.
-enum PlayLayout: Equatable {
-    /// Cards sit apart: their values add.
-    case spread
-    /// The second card sits on top of the first: rear (index 0) minus front (index 1).
-    case stacked
-}
-
 /// Owns one game and everything the screen needs around it: the cards in the
 /// play area, drag state, and the queue of events for the flight scene.
 ///
@@ -38,9 +30,13 @@ final class GameModel {
     private(set) var timeFraction: Double = 1
     private(set) var secondsLeft: Double?
 
-    // Play area.
-    private(set) var playArea: [Card] = []
-    private(set) var layout: PlayLayout = .spread
+    // Play area: up to three cards, in stacks. Stacks sit apart and add; the
+    // cards in a stack subtract in the order they were placed (first is the base).
+    private(set) var playArea: [[Card]] = []
+    static let maxCards = 3
+
+    /// Every card in the play area.
+    var playAreaCards: [Card] { playArea.flatMap { $0 } }
 
     // Dragging. Locations are in the "table" coordinate space.
     private(set) var dragging: Card?
@@ -78,7 +74,7 @@ final class GameModel {
 
     /// Hand cards not currently in the play area, smallest first.
     var handCards: [Card] {
-        let inPlay = Set(playArea.map(\.id))
+        let inPlay = Set(playAreaCards.map(\.id))
         return table.hand
             .filter { !inPlay.contains($0.id) }
             .sorted { (sortKey($0), $0.id) < (sortKey($1), $1.id) }
@@ -89,12 +85,18 @@ final class GameModel {
 
     /// The play the cards in the play area make right now, if any.
     var currentPlay: Play? {
-        switch playArea.count {
-        case 1: playArea[0].isWild ? .wild(playArea[0]) : .single(playArea[0])
-        case 2: layout == .stacked
-            ? .difference(rear: playArea[0], front: playArea[1])
-            : .sum(playArea[0], playArea[1])
-        default: nil
+        let sizes = playArea.map(\.count)
+        switch sizes {
+        case [1]:
+            let card = playArea[0][0]
+            return card.isWild ? .wild(card) : .single(card)
+        case [2]: return .difference(rear: playArea[0][0], front: playArea[0][1])
+        case [1, 1]: return .sum(playArea[0][0], playArea[1][0])
+        case [1, 1, 1]: return .sumOfThree(playArea[0][0], playArea[1][0], playArea[2][0])
+        case [3]: return .stackOfThree(base: playArea[0][0], second: playArea[0][1], third: playArea[0][2])
+        case [2, 1]: return .stackPlus(rear: playArea[0][0], front: playArea[0][1], plus: playArea[1][0])
+        case [1, 2]: return .stackPlus(rear: playArea[1][0], front: playArea[1][1], plus: playArea[0][0])
+        default: return nil
         }
     }
 
@@ -166,11 +168,10 @@ final class GameModel {
         }
     }
 
-    /// Tap a hand card: drop it into the play area, apart from any card there.
+    /// Tap a hand card: drop it into the play area, apart from any cards there.
     func tapHandCard(_ card: Card) {
-        guard !game.phase.isOver, playArea.count < 2 else { return }
-        playArea.append(card)
-        layout = .spread
+        guard !game.phase.isOver, playAreaCards.count < Self.maxCards else { return }
+        playArea.append([card])
         evaluatePlayArea()
     }
 
@@ -178,13 +179,17 @@ final class GameModel {
     /// size of the jump mattering, the order of a stacked pair never matters.)
     func tapPlayAreaCard(_ card: Card) {
         guard !game.phase.isOver else { return }
-        playArea.removeAll { $0.id == card.id }
-        layout = .spread
+        remove(card)
     }
 
     func returnAllToHand() {
         playArea = []
-        layout = .spread
+    }
+
+    private func remove(_ card: Card) {
+        playArea = playArea
+            .map { $0.filter { $0.id != card.id } }
+            .filter { !$0.isEmpty }
     }
 
     func dragChanged(_ card: Card, to location: CGPoint) {
@@ -193,37 +198,34 @@ final class GameModel {
         dragLocation = location
     }
 
-    /// Dropping a card: on top of a card in the play area stacks it (difference),
-    /// elsewhere in the play area spreads it (sum), outside returns it to the hand.
+    /// Dropping a card: on top of a card in the play area puts it on that
+    /// card's stack (subtract), elsewhere in the play area starts a new stack
+    /// (add), outside returns it to the hand.
     func dragEnded(_ card: Card, at location: CGPoint) {
         dragging = nil
         guard !game.phase.isOver else { return }
-        let fromPlayArea = playArea.contains(card)
         let inArea = playAreaFrame.insetBy(dx: -12, dy: -24).contains(location)
+        let before = playArea
+        remove(card)
 
-        guard inArea else {
-            if fromPlayArea {
-                playArea.removeAll { $0.id == card.id }
-                layout = .spread
-            }
+        guard inArea else { return }
+        guard playAreaCards.count < Self.maxCards else {
+            playArea = before // Play area full; the card snaps back.
             return
         }
 
-        let others = playArea.filter { $0.id != card.id }
-        if others.count >= 2 { return } // Play area full; the card snaps back.
-
-        if let other = others.first {
-            let otherFrame = playAreaCardFrames[other.id] ?? .zero
-            if otherFrame.insetBy(dx: -8, dy: -8).contains(location) {
-                playArea = [other, card]
-                layout = .stacked
-            } else {
-                playArea = location.x < otherFrame.midX ? [card, other] : [other, card]
-                layout = .spread
-            }
+        // On top of a stack?
+        if let target = playArea.firstIndex(where: { stack in
+            stack.contains { playAreaCardFrames[$0.id]?.insetBy(dx: -8, dy: -8).contains(location) == true }
+        }) {
+            playArea[target].append(card)
         } else {
-            playArea = [card]
-            layout = .spread
+            // A new stack, placed left to right by where it was dropped.
+            let index = playArea.firstIndex { stack in
+                guard let frame = playAreaCardFrames[stack[0].id] else { return false }
+                return location.x < frame.midX
+            } ?? playArea.count
+            playArea.insert([card], at: index)
         }
         evaluatePlayArea()
     }
@@ -231,14 +233,14 @@ final class GameModel {
     // MARK: - Private
 
     /// Auto resolve: a play that matches the distance goes through at once.
-    /// Two cards that don't match shake and stay put.
+    /// A full play area (three cards) that doesn't match shakes and stays put;
+    /// with fewer cards the player may still be building the play.
     private func evaluatePlayArea() {
         guard game.phase == .awaitingPlay, let play = currentPlay else { return }
         if game.isLegal(play), let events = try? game.apply(play) {
             playArea = []
-            layout = .spread
             handle(events)
-        } else if playArea.count == 2 {
+        } else if playAreaCards.count == Self.maxCards {
             shakeCount += 1
         }
     }
@@ -278,6 +280,8 @@ final class GameModel {
                 showBanner("\(achievement.displayName)! +\(points)")
             case .reshuffled(let count):
                 showBanner("Reshuffled \(count) cards")
+            case .cleanHands(let bonus, _):
+                showBanner("Clean Hands! +\(bonus) \u{00B7} New hand")
             case .drew, .played:
                 break
             }
@@ -328,6 +332,10 @@ extension Play {
         case .single(let card), .negativeSingle(let card): "\(card.value)"
         case .sum(let a, let b): "\(a.value) + \(b.value)"
         case .difference(let a, let b): "\(max(a.value, b.value)) \u{2212} \(min(a.value, b.value))"
+        case .sumOfThree(let a, let b, let c): "\(a.value) + \(b.value) + \(c.value)"
+        case .stackOfThree(let base, let second, let third): "\(base.value) \u{2212} \(second.value) \u{2212} \(third.value)"
+        case .stackPlus(let rear, let front, let plus):
+            "(\(max(rear.value, front.value)) \u{2212} \(min(rear.value, front.value))) + \(plus.value)"
         case .wild: "Wild"
         case .pass: "Pass"
         }

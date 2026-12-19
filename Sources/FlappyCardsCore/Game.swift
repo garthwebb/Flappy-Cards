@@ -23,7 +23,8 @@ public enum Phase: Hashable, Codable, Sendable {
 public enum WinReason: Hashable, Codable, Sendable {
     /// Cleared the last pipe.
     case courseCleared
-    /// Played the last card in the hand ("Clean Hands").
+    /// Played the last card in the hand ("Clean Hands"), when
+    /// `GameConfig.cleanHandsEndsGame` is on.
     case cleanHands
 }
 
@@ -39,6 +40,8 @@ public enum GameEvent: Hashable, Sendable {
     case turnStarted(distance: Int, timeLimit: Double?)
     case drew(Card)
     case reshuffled(cardCount: Int)
+    /// The hand was emptied without ending the game: bonus, and a fresh hand dealt.
+    case cleanHands(bonus: Int, newHand: [Card])
     case played(Play)
     case pipeCleared(distance: Int, points: Int)
     case achievementUnlocked(Achievement, points: Int)
@@ -204,15 +207,7 @@ public struct Game: Hashable, Codable, Sendable {
     public mutating func draw() throws -> [GameEvent] {
         guard phase == .awaitingPlay else { throw GameError.notAwaitingPlay }
         var events: [GameEvent] = []
-        if flapDeck.isEmpty {
-            guard !discard.isEmpty else { throw GameError.nothingToDraw }
-            flapDeck = discard
-            discard = []
-            flapDeck.shuffle(using: &rng)
-            stats.reshuffles += 1
-            events.append(.reshuffled(cardCount: flapDeck.count))
-        }
-        let card = flapDeck.removeLast()
+        guard let card = takeFromFlapDeck(into: &events) else { throw GameError.nothingToDraw }
         hand.append(card)
         stats.totalDraws += 1
         stats.drawsThisTurn += 1
@@ -264,7 +259,7 @@ public struct Game: Hashable, Codable, Sendable {
 
         // Streaks and achievements.
         stats.noDrawStreak = stats.drawsThisTurn == 0 ? stats.noDrawStreak + 1 : 0
-        stats.twoCardStreak = play.isTwoCard ? stats.twoCardStreak + 1 : 0
+        stats.twoCardStreak = play.isMultiCard ? stats.twoCardStreak + 1 : 0
         if case .wild = play { stats.wildsPlayed += 1 }
         for achievement in earnedAchievements(play: play, distance: distance) {
             unlock(achievement, into: &events)
@@ -276,9 +271,24 @@ public struct Game: Hashable, Codable, Sendable {
         timeLimit = nil
         timeRemaining = nil
 
-        if hand.isEmpty {
+        if hand.isEmpty, config.cleanHandsEndsGame {
             win(.cleanHands, into: &events)
-        } else if pipeDeck.isEmpty {
+            return events
+        }
+        if hand.isEmpty {
+            // Clean Hands: bonus, then a fresh hand, and the flight goes on.
+            let bonus = config.scoring.cleanHandsBonus
+            score.cleanHandsPoints += bonus
+            stats.cleanHands += 1
+            var dealt: [Card] = []
+            for _ in 0..<config.handSize {
+                guard let card = takeFromFlapDeck(into: &events) else { break }
+                dealt.append(card)
+            }
+            hand = dealt
+            events.append(.cleanHands(bonus: bonus, newHand: dealt))
+        }
+        if pipeDeck.isEmpty {
             win(.courseCleared, into: &events)
         } else {
             phase = .revealing
@@ -287,6 +297,19 @@ public struct Game: Hashable, Codable, Sendable {
     }
 
     // MARK: - Private
+
+    /// Takes the top flap card, reshuffling the discard first if the deck is empty.
+    private mutating func takeFromFlapDeck(into events: inout [GameEvent]) -> Card? {
+        if flapDeck.isEmpty {
+            guard !discard.isEmpty else { return nil }
+            flapDeck = discard
+            discard = []
+            flapDeck.shuffle(using: &rng)
+            stats.reshuffles += 1
+            events.append(.reshuffled(cardCount: flapDeck.count))
+        }
+        return flapDeck.removeLast()
+    }
 
     private func earnedAchievements(play: Play, distance: Int) -> [Achievement] {
         let thresholds = config.achievements

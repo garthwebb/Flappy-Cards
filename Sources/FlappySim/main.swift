@@ -16,6 +16,8 @@ let secondsPerDraw = 1.5
 struct Result {
     var turns = 0, playableAtStart = 0, draws = 0, outOfCards = 0
     var handAtStart = 0
+    var pipes = 0
+    var handsEmptied = 0
     var cleanHands = 0, courseCleared = 0, wildsPlayed = 0
     var drawsPerTurn: [Int] = []
     var turnIndexDraws: [(Int, Int)] = []  // (pipes cleared before the turn, draws)
@@ -58,12 +60,14 @@ func simulate(_ config: GameConfig) throws -> Result {
             }
         }
         switch game.phase {
-        case .won(.cleanHands): result.cleanHands += 1
+        case .won(.cleanHands): result.cleanHands += 1; result.handsEmptied += 1
         case .won(.courseCleared): result.courseCleared += 1
         case .lost(.outOfCards): result.outOfCards += 1
         default: break
         }
         result.wildsPlayed += game.stats.wildsPlayed
+        result.pipes += game.pipesCleared
+        result.handsEmptied += game.stats.cleanHands
     }
     return result
 }
@@ -99,18 +103,19 @@ let oldTimers = [
     "hard": TimerConfig(start: 8, step: 0.4, floor: 3),
 ]
 
+let newTimers = Dictionary(uniqueKeysWithValues: Difficulty.allCases.map { ($0.rawValue, $0.timer) })
+
 let setups: [(String, GameConfig, [String: TimerConfig])] = [
-    ("v0: signed, no wilds", .v0(), oldTimers),
-    ("signed + negative singles", { var c = GameConfig.v0(); c.allowNegativeSingles = true; return c }(), oldTimers),
-    ("size only, no wilds", GameConfig(timer: nil, wildCards: 0), Dictionary(uniqueKeysWithValues: Difficulty.allCases.map { ($0.rawValue, $0.timer) })),
-    ("size only + 2 wilds", GameConfig(timer: nil, wildCards: 2), Dictionary(uniqueKeysWithValues: Difficulty.allCases.map { ($0.rawValue, $0.timer) })),
-    ("v1: size only + 4 wilds", GameConfig(timer: nil), Dictionary(uniqueKeysWithValues: Difficulty.allCases.map { ($0.rawValue, $0.timer) })),
-    ("size only + 6 wilds", GameConfig(timer: nil, wildCards: 6), Dictionary(uniqueKeysWithValues: Difficulty.allCases.map { ($0.rawValue, $0.timer) })),
+    ("v0: signed, 2 cards, no wilds", .v0(), oldTimers),
+    ("size only, 2 cards, 4 wilds, empty hand wins", GameConfig(timer: nil, maxCardsPerPlay: 2, cleanHandsEndsGame: true), newTimers),
+    ("size only, 3 cards, 4 wilds, empty hand wins", GameConfig(timer: nil, cleanHandsEndsGame: true), newTimers),
+    ("size only, 3 cards, no wilds, new hand", GameConfig(timer: nil, wildCards: 0), newTimers),
+    ("v1: size only, 3 cards, 4 wilds, new hand", GameConfig(timer: nil), newTimers),
 ]
 
 print("\(games) games per setup. Timeout estimate: \(thinkSeconds) s to think + \(secondsPerDraw) s per draw.")
-print("| Setup | Playable without drawing | Draws/turn | Turns with 3+ draws | Out of cards | Clean Hands wins | Wilds/game | Avg hand | Late turns easy / normal / hard | Games survived easy / normal / hard |")
-print("|---|---|---|---|---|---|---|---|---|---|")
+print("| Setup | Playable without drawing | Draws/turn | Turns with 3+ draws | Out of cards | Clean Hands wins | Hands emptied/game | Wilds/game | Avg hand | Pipes/game | Late turns easy / normal / hard | Games survived easy / normal / hard |")
+print("|---|---|---|---|---|---|---|---|---|---|---|---|")
 for (name, config, timers) in setups {
     let r = try simulate(config)
     let heavy = r.drawsPerTurn.filter { $0 >= 3 }.count
@@ -118,5 +123,5 @@ for (name, config, timers) in setups {
     let survive = ["easy", "normal", "hard"].map { survivalRate(r, timers[$0]!) }.joined(separator: " / ")
     let dpt = Double(r.draws) / Double(max(1, r.turns))
     let wpg = Double(r.wildsPlayed) / Double(games)
-    print("| \(name) | \(pct(r.playableAtStart, r.turns)) | \(String(format: "%.2f", dpt)) | \(pct(heavy, r.drawsPerTurn.count)) | \(pct(r.outOfCards, games)) | \(pct(r.cleanHands, games)) | \(String(format: "%.1f", wpg)) | \(String(format: "%.1f", Double(r.handAtStart) / Double(max(1, r.turns)))) | \(late) | \(survive) |")
+    print("| \(name) | \(pct(r.playableAtStart, r.turns)) | \(String(format: "%.2f", dpt)) | \(pct(heavy, r.drawsPerTurn.count)) | \(pct(r.outOfCards, games)) | \(pct(r.cleanHands, games)) | \(String(format: "%.1f", Double(r.handsEmptied) / Double(games))) | \(String(format: "%.1f", wpg)) | \(String(format: "%.1f", Double(r.handAtStart) / Double(max(1, r.turns)))) | \(String(format: "%.1f", Double(r.pipes) / Double(games))) | \(late) | \(survive) |")
 }

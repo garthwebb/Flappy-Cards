@@ -169,7 +169,7 @@ struct PilesRow: View {
     var body: some View {
         let game = model.table
         HStack(alignment: .bottom, spacing: 10) {
-            Text("Apart = add\nOn top = subtract")
+            Text("Up to 3 cards\nApart = add\nOn top = subtract")
                 .font(.system(size: 12, weight: .semibold, design: .rounded))
                 .foregroundStyle(.white.opacity(0.65))
                 .fixedSize()
@@ -226,7 +226,8 @@ struct PilesRow: View {
     }
 }
 
-/// Where cards are played. Apart = add, on top = subtract (back minus front).
+/// Where cards are played: up to three. Stacks sit apart and add; cards in a
+/// stack subtract in the order they were placed.
 struct PlayAreaView: View {
     let model: GameModel
 
@@ -245,10 +246,8 @@ struct PlayAreaView: View {
                         .font(.system(size: 12, weight: .medium, design: .rounded))
                 }
                 .foregroundStyle(.white.opacity(0.7))
-            } else if model.layout == .stacked, model.playArea.count == 2 {
-                stacked
             } else {
-                spread
+                stacks
             }
         }
         .frame(height: CardMetrics.size.height + 34)
@@ -260,29 +259,40 @@ struct PlayAreaView: View {
         .modifier(Shake(animatableData: CGFloat(model.shakeCount)))
         .animation(.linear(duration: 0.35), value: model.shakeCount)
         .animation(.spring(duration: 0.25), value: model.playArea)
-        .animation(.spring(duration: 0.25), value: model.layout)
     }
 
-    private var spread: some View {
-        HStack(spacing: 14) {
-            ForEach(Array(model.playArea.enumerated()), id: \.element.id) { index, card in
+    /// How far each card in a stack sits from the one under it.
+    private static let stackStep = CGSize(width: 22, height: 12)
+
+    private var stacks: some View {
+        HStack(spacing: 10) {
+            ForEach(Array(model.playArea.enumerated()), id: \.element.first?.id) { index, stack in
                 if index > 0 {
                     symbol("+")
                 }
-                playCard(card)
+                stackView(stack)
             }
         }
     }
 
-    private var stacked: some View {
-        ZStack(alignment: .topLeading) {
-            playCard(model.playArea[0])
-            playCard(model.playArea[1])
-                .offset(x: 26, y: 16)
-            symbol("\u{2212}")
-                .offset(x: 70, y: -6)
+    private func stackView(_ stack: [Card]) -> some View {
+        let step = Self.stackStep
+        let extra = CGFloat(stack.count - 1)
+        return ZStack(alignment: .topLeading) {
+            ForEach(Array(stack.enumerated()), id: \.element.id) { layer, card in
+                playCard(card)
+                    .offset(x: step.width * CGFloat(layer), y: step.height * CGFloat(layer))
+                if layer > 0 {
+                    symbol("\u{2212}")
+                        .scaleEffect(0.8)
+                        .offset(x: step.width * CGFloat(layer) + CardMetrics.size.width - 18,
+                                y: step.height * CGFloat(layer) - 10)
+                }
+            }
         }
-        .frame(width: CardMetrics.size.width + 26, height: CardMetrics.size.height + 16, alignment: .topLeading)
+        .frame(width: CardMetrics.size.width + step.width * extra,
+               height: CardMetrics.size.height + step.height * extra,
+               alignment: .topLeading)
     }
 
     private func symbol(_ text: String) -> some View {
