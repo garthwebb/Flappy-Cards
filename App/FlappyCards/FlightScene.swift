@@ -3,7 +3,8 @@ import FlappyCardsCore
 
 /// The flight scene: the bird, the pipes, and the ground.
 ///
-/// The pipe card value is the gap height (10 bands). The bird sits just past
+/// The pipe card value is the gap height (10 bands), and the card itself is
+/// dealt onto its pipe, so the player reads the numbers off the course. The bird sits just past
 /// the pipe it last cleared (the track card) and glides down as the turn timer
 /// runs, reaching the ground exactly when time runs out. On a clear it flaps
 /// (or dives) to the next gap and the course scrolls one pipe along.
@@ -104,8 +105,12 @@ final class FlightScene: SKScene {
         if mode == .waiting, game.phase == .revealing {
             bird.zRotation = 0
             bird.flapSlowly()
-            // A beat to read the first pipe, then the clock starts.
-            run(.sequence([.wait(forDuration: 0.9), .run { [weak self] in self?.model.sceneReadyForTurn() }]),
+            if game.pipesCleared == 0 {
+                // Deal the first two pipe cards onto their pipes.
+                for (i, pipe) in pipes.enumerated() { pipe.dealCard(delay: 0.15 + 0.3 * Double(i)) }
+            }
+            // A beat to read the first pipes, then the clock starts.
+            run(.sequence([.wait(forDuration: 1.3), .run { [weak self] in self?.model.sceneReadyForTurn() }]),
                 withKey: "firstTurn")
         }
     }
@@ -209,6 +214,7 @@ final class FlightScene: SKScene {
         // The next pipe comes in from the right, if the course goes on.
         if let next = game.targetPipe, !game.phase.isOver {
             let newPipe = makePipe(next, x: targetPipeX + spacing)
+            newPipe.dealCard(delay: 0.25)
             pipes.append(newPipe)
         }
 
@@ -218,7 +224,8 @@ final class FlightScene: SKScene {
         cleared.run(.sequence([scroll, .removeFromParent()]))
         for pipe in pipes { pipe.run(scroll) }
 
-        run(.sequence([.wait(forDuration: 0.6), .run { [weak self] in self?.afterFlap() }]))
+        // Wait for the new pipe card to land before the clock starts.
+        run(.sequence([.wait(forDuration: 0.75), .run { [weak self] in self?.afterFlap() }]))
     }
 
     private func afterFlap() {

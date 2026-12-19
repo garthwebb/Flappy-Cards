@@ -91,9 +91,10 @@ struct TitleView: View {
                 .tint(.orange)
 
                 VStack(alignment: .leading, spacing: 6) {
-                    howTo("arrow.up.and.down", "Play cards that add up to the gap's height difference.")
+                    howTo("arrow.up.and.down", "Read the cards on the pipes. Make the jump between them: 8 to 3 is 5, up or down.")
                     howTo("plus", "Cards apart add. Tap a card to drop it in.")
-                    howTo("minus", "Drag a card on top of another to subtract: back minus front.")
+                    howTo("minus", "Drag a card on top of another to subtract.")
+                    howTo("star.fill", "A wild card clears any pipe on its own.")
                     howTo("rectangle.stack", "Stuck? Tap the deck to draw. The clock keeps falling.")
                 }
                 .font(.system(size: 13, weight: .medium, design: .rounded))

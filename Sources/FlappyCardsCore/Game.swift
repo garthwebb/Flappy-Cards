@@ -97,6 +97,7 @@ public struct Game: Hashable, Codable, Sendable {
 
         var pipes = config.pipeDeck.makeCards(firstID: 0)
         var flaps = config.flapDeck.makeCards(firstID: 10_000)
+        flaps += (0..<max(0, config.wildCards)).map { Card(id: 20_000 + $0, value: Card.wildValue) }
         pipes.shuffle(using: &rng)
         flaps.shuffle(using: &rng)
 
@@ -264,6 +265,7 @@ public struct Game: Hashable, Codable, Sendable {
         // Streaks and achievements.
         stats.noDrawStreak = stats.drawsThisTurn == 0 ? stats.noDrawStreak + 1 : 0
         stats.twoCardStreak = play.isTwoCard ? stats.twoCardStreak + 1 : 0
+        if case .wild = play { stats.wildsPlayed += 1 }
         for achievement in earnedAchievements(play: play, distance: distance) {
             unlock(achievement, into: &events)
         }

@@ -50,6 +50,8 @@ public struct GameStats: Hashable, Codable, Sendable {
     public internal(set) var twoCardStreak = 0
     /// Plays refused (wrong value, bad cards). They cost only time.
     public internal(set) var rejectedPlays = 0
+    /// Wild cards played.
+    public internal(set) var wildsPlayed = 0
 
     public init() {}
 }

@@ -76,13 +76,16 @@ final class GameModel {
         let inPlay = Set(playArea.map(\.id))
         return table.hand
             .filter { !inPlay.contains($0.id) }
-            .sorted { ($0.value, $0.id) < ($1.value, $1.id) }
+            .sorted { (sortKey($0), $0.id) < (sortKey($1), $1.id) }
     }
+
+    /// Wilds sort to the right end of the hand.
+    private func sortKey(_ card: Card) -> Int { card.isWild ? Int.max : card.value }
 
     /// The play the cards in the play area make right now, if any.
     var currentPlay: Play? {
         switch playArea.count {
-        case 1: .single(playArea[0])
+        case 1: playArea[0].isWild ? .wild(playArea[0]) : .single(playArea[0])
         case 2: layout == .stacked
             ? .difference(rear: playArea[0], front: playArea[1])
             : .sum(playArea[0], playArea[1])
@@ -158,17 +161,12 @@ final class GameModel {
         evaluatePlayArea()
     }
 
-    /// Tap the play area: swap front and rear of a stacked pair, or send a
-    /// spread card back to the hand.
+    /// Tap a card in the play area to send it back to the hand. (With only the
+    /// size of the jump mattering, the order of a stacked pair never matters.)
     func tapPlayAreaCard(_ card: Card) {
         guard !game.phase.isOver else { return }
-        if layout == .stacked, playArea.count == 2 {
-            playArea.reverse()
-            evaluatePlayArea()
-        } else {
-            playArea.removeAll { $0.id == card.id }
-            layout = .spread
-        }
+        playArea.removeAll { $0.id == card.id }
+        layout = .spread
     }
 
     func returnAllToHand() {

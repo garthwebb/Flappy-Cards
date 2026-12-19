@@ -1,4 +1,4 @@
-/// Everything tunable about a game. Defaults match docs/RULES.md (v0).
+/// Everything tunable about a game. Defaults match docs/RULES.md (v1).
 ///
 /// Values marked [tune] in the rules are meant to be swept by the simulator,
 /// so every one of them lives here rather than in the engine.
@@ -16,8 +16,13 @@ public struct GameConfig: Hashable, Codable, Sendable {
     /// Thresholds for achievements.
     public var achievements: AchievementConfig
     /// When true, a single card may also be played as a negative value.
-    /// The rules say singles are positive only; Garth is open to changing that.
+    /// Only matters with `DistanceRule.signed`.
     public var allowNegativeSingles: Bool
+    /// Whether the player must match the flap's direction or only its size.
+    public var distanceRule: DistanceRule
+    /// Wild cards shuffled into the flap deck. A wild played on its own
+    /// clears any pipe.
+    public var wildCards: Int
 
     public init(
         pipeDeck: DeckComposition = .uniform(maxValue: 10, copies: 2),
@@ -26,7 +31,9 @@ public struct GameConfig: Hashable, Codable, Sendable {
         timer: TimerConfig? = Difficulty.normal.timer,
         scoring: ScoringConfig = ScoringConfig(),
         achievements: AchievementConfig = AchievementConfig(),
-        allowNegativeSingles: Bool = false
+        allowNegativeSingles: Bool = false,
+        distanceRule: DistanceRule = .magnitude,
+        wildCards: Int = 4
     ) {
         self.pipeDeck = pipeDeck
         self.flapDeck = flapDeck
@@ -35,12 +42,35 @@ public struct GameConfig: Hashable, Codable, Sendable {
         self.scoring = scoring
         self.achievements = achievements
         self.allowNegativeSingles = allowNegativeSingles
+        self.distanceRule = distanceRule
+        self.wildCards = wildCards
+    }
+
+    /// The rules as first written (v0): signed distances, no wild cards.
+    public static func v0(timer: TimerConfig? = nil) -> GameConfig {
+        GameConfig(timer: timer, distanceRule: .signed, wildCards: 0)
+    }
+
+    /// Whether a play worth `value` clears a pipe `distance` away.
+    public func matches(_ value: Int, distance: Int) -> Bool {
+        switch distanceRule {
+        case .signed: value == distance
+        case .magnitude: abs(value) == abs(distance)
+        }
     }
 
     /// The default rules with a difficulty's timer.
     public static func standard(_ difficulty: Difficulty = .normal) -> GameConfig {
         GameConfig(timer: difficulty.timer)
     }
+}
+
+public enum DistanceRule: String, Hashable, Codable, Sendable {
+    /// The play must equal the signed distance: diving needs a negative value.
+    case signed
+    /// The play only needs the size of the distance; the bird already knows
+    /// which way to go. 8 to 3 needs 5, made any way (3 + 2, 8 - 3, 3 - 8...).
+    case magnitude
 }
 
 /// The turn timer starts at `start` seconds and shrinks by `step` for each
@@ -67,9 +97,9 @@ public enum Difficulty: String, CaseIterable, Codable, Sendable {
 
     public var timer: TimerConfig {
         switch self {
-        case .easy: TimerConfig(start: 12, step: 0.3, floor: 6)
-        case .normal: TimerConfig(start: 10, step: 0.4, floor: 4)
-        case .hard: TimerConfig(start: 8, step: 0.4, floor: 3)
+        case .easy: TimerConfig(start: 25, step: 0.8, floor: 10)
+        case .normal: TimerConfig(start: 20, step: 0.7, floor: 7)
+        case .hard: TimerConfig(start: 15, step: 0.6, floor: 5)
         }
     }
 }

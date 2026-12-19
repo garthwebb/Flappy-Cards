@@ -11,7 +11,12 @@ private struct CardMaker {
     mutating func many(_ values: [Int]) -> [Card] { values.map { self($0) } }
 }
 
-private let untimed = GameConfig(timer: nil)
+/// The v0 rules (signed distances, no wilds), untimed. Most rule tests use these.
+private let untimed = GameConfig.v0()
+/// The v0 rules with the original normal timer (10 s, 0.4 s per pipe, 4 s floor).
+private let timedV0 = GameConfig.v0(timer: TimerConfig(start: 10, step: 0.4, floor: 4))
+/// The default rules (size only, wilds), untimed.
+private let untimedV1 = GameConfig(timer: nil)
 
 /// A game with the bird at `current`, next gap at `target`, then `upcoming`
 /// pipes (bottom-to-top, so `upcoming.last` is revealed after the first clear).
@@ -63,7 +68,7 @@ final class SetupTests: XCTestCase {
         XCTAssertEqual(game.hand.count, 7)
         XCTAssertEqual(game.pipeTrack.count, 1)
         XCTAssertEqual(game.pipeDeck.count, 19)
-        XCTAssertEqual(game.flapDeck.count, 53)
+        XCTAssertEqual(game.flapDeck.count, 57, "60 numbered cards plus 4 wilds, minus the deal")
         XCTAssertTrue(game.discard.isEmpty)
         XCTAssertEqual(game.phase, .revealing)
         XCTAssertEqual(game.distance, game.pipeDeck.last!.value - game.pipeTrack.last!.value)
@@ -79,7 +84,8 @@ final class SetupTests: XCTestCase {
         let config = GameConfig(
             pipeDeck: .uniform(maxValue: 5, copies: 1),
             flapDeck: .uniform(maxValue: 3, copies: 1),
-            handSize: 10
+            handSize: 10,
+            wildCards: 0
         )
         let game = Game(config: config, seed: 3)
         XCTAssertEqual(game.hand.count, 3, "Deals what there is when the flap deck is short")
@@ -282,15 +288,15 @@ final class TurnTests: XCTestCase {
 final class TimerTests: XCTestCase {
     func testTimerShrinksToFloor() {
         let timer = Difficulty.normal.timer
-        XCTAssertEqual(timer.limit(pipesCleared: 0), 10)
-        XCTAssertEqual(timer.limit(pipesCleared: 5), 8, accuracy: 1e-9)
-        XCTAssertEqual(timer.limit(pipesCleared: 100), 4)
-        XCTAssertEqual(Difficulty.easy.timer.limit(pipesCleared: 0), 12)
-        XCTAssertEqual(Difficulty.hard.timer.limit(pipesCleared: 50), 3)
+        XCTAssertEqual(timer.limit(pipesCleared: 0), 20)
+        XCTAssertEqual(timer.limit(pipesCleared: 5), 16.5, accuracy: 1e-9)
+        XCTAssertEqual(timer.limit(pipesCleared: 100), 7)
+        XCTAssertEqual(Difficulty.easy.timer.limit(pipesCleared: 0), 25)
+        XCTAssertEqual(Difficulty.hard.timer.limit(pipesCleared: 50), 5)
     }
 
     func testTimeoutLoses() {
-        let (start, _) = makeGame(current: 1, target: 3, hand: [2], config: .standard(.hard))
+        let (start, _) = makeGame(current: 1, target: 3, hand: [2], config: .v0(timer: TimerConfig(start: 8, step: 0.4, floor: 3)))
         var game = start
         XCTAssertEqual(game.timeRemaining, 8)
         game.advanceTime(by: 7.5)
@@ -300,7 +306,7 @@ final class TimerTests: XCTestCase {
     }
 
     func testClockKeepsRunningWhileDrawing() throws {
-        let (start, _) = makeGame(current: 1, target: 9, hand: [1], flapDeck: [1, 1, 1], config: .standard())
+        let (start, _) = makeGame(current: 1, target: 9, hand: [1], flapDeck: [1, 1, 1], config: timedV0)
         var game = start
         game.advanceTime(by: 3)
         try game.draw()
@@ -309,7 +315,7 @@ final class TimerTests: XCTestCase {
     }
 
     func testTimerShortensAfterEachPipeAndScoresTimeLeft() throws {
-        let (start, hand) = makeGame(current: 1, target: 3, upcoming: [5], hand: [2, 2, 9], config: .standard())
+        let (start, hand) = makeGame(current: 1, target: 3, upcoming: [5], hand: [2, 2, 9], config: timedV0)
         var game = start
         game.advanceTime(by: 2.4) // 7.6 s left -> 7 whole seconds -> 70 points
         try game.apply(.single(hand[0]))
@@ -368,7 +374,7 @@ final class EndAndScoringTests: XCTestCase {
     }
 
     func testClutch() throws {
-        let (start, hand) = makeGame(current: 1, target: 3, upcoming: [5], hand: [2, 9], config: .standard())
+        let (start, hand) = makeGame(current: 1, target: 3, upcoming: [5], hand: [2, 9], config: timedV0)
         var game = start
         game.advanceTime(by: 9.5)
         try game.apply(.single(hand[0]))
@@ -432,5 +438,73 @@ final class FullGameTests: XCTestCase {
             outcomes[game.phase, default: 0] += 1
         }
         XCTAssertEqual(outcomes.values.reduce(0, +), 300)
+    }
+}
+
+final class SizeOnlyAndWildTests: XCTestCase {
+    func testSizeOnlyAcceptsEitherDirection() {
+        // Track 8, deck 3: a dive of 5. Under size-only rules a sum works.
+        let (game, hand) = makeGame(current: 8, target: 3, hand: [2, 3, 5, 10], config: untimedV1)
+        XCTAssertEqual(game.distance, -5)
+        XCTAssertTrue(game.isLegal(.sum(hand[0], hand[1])))
+        XCTAssertTrue(game.isLegal(.single(hand[2])))
+        XCTAssertTrue(game.isLegal(.difference(rear: hand[3], front: hand[2])))
+        XCTAssertTrue(game.isLegal(.difference(rear: hand[2], front: hand[3])), "Overlap order no longer matters")
+        XCTAssertThrowsError(try game.validate(.sum(hand[0], hand[2]))) {
+            XCTAssertEqual($0 as? GameError, .wrongValue(got: 7, needed: -5))
+        }
+    }
+
+    func testWildClearsAnyPipeAlone() throws {
+        var make = CardMaker()
+        let wild = Card(id: 500, value: Card.wildValue)
+        let seven = make(7) // needs 9; a lone 7 cannot make it
+        var game = Game(config: untimedV1, pipeDeck: [make(4), make(10)], pipeTrack: [make(1)],
+                        flapDeck: [], hand: [seven, wild])
+        game.startTurn()
+        XCTAssertTrue(game.hasLegalPlay)
+        XCTAssertEqual(game.legalPlays, [.wild(wild)])
+        XCTAssertThrowsError(try game.validate(.sum(wild, seven))) {
+            XCTAssertEqual($0 as? GameError, .wildMustBePlayedAlone)
+        }
+        XCTAssertThrowsError(try game.validate(.single(wild))) {
+            XCTAssertEqual($0 as? GameError, .wildMustBePlayedAlone)
+        }
+        XCTAssertThrowsError(try game.validate(.wild(seven))) {
+            XCTAssertEqual($0 as? GameError, .notAWild)
+        }
+        try game.apply(.wild(wild))
+        XCTAssertEqual(game.pipesCleared, 1)
+        XCTAssertEqual(game.hand, [seven])
+        XCTAssertEqual(game.stats.wildsPlayed, 1)
+    }
+
+    func testDefaultDeckHasWilds() {
+        let game = Game(config: .standard(), seed: 5)
+        let all = game.hand + game.flapDeck
+        XCTAssertEqual(all.filter(\.isWild).count, 4)
+        XCTAssertEqual(Set(all.map(\.id)).count, all.count)
+    }
+
+    func testLegalPlaysAgreesWithFastCheckUnderAllRules() {
+        var rng = SeededGenerator(seed: 7)
+        for _ in 0..<2_000 {
+            var make = CardMaker()
+            let hand = (0..<Int.random(in: 0...6, using: &rng)).map { _ in make(Int.random(in: 0...15, using: &rng)) }
+            let distance = Int.random(in: -9...9, using: &rng)
+            for rule in [DistanceRule.signed, .magnitude] {
+                for negatives in [false, true] {
+                    var config = untimedV1
+                    config.distanceRule = rule
+                    config.allowNegativeSingles = negatives
+                    let plays = Rules.legalPlays(distance: distance, hand: hand, config: config)
+                    XCTAssertEqual(!plays.isEmpty, Rules.hasLegalPlay(distance: distance, hand: hand, config: config),
+                                   "hand \(hand.map(\.value)) distance \(distance) rule \(rule)")
+                    for play in plays {
+                        XCTAssertNoThrow(try Rules.validate(play, distance: distance, hand: hand, config: config))
+                    }
+                }
+            }
+        }
     }
 }

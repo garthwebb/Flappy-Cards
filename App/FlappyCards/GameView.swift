@@ -39,6 +39,9 @@ struct GameView: View {
                 .frame(height: geo.size.height * 0.46)
                 .animation(.spring(duration: 0.3), value: model.banner)
 
+                // The clock sits on the seam between the sky and the felt.
+                TimerBar(fraction: model.timeFraction, secondsLeft: model.secondsLeft)
+
                 TableView(model: model)
             }
         }
@@ -71,7 +74,7 @@ extension Color {
     static let feltDark = Color(red: 0.08, green: 0.30, blue: 0.21)
 }
 
-/// Score, pipes left, and the timer bar.
+/// Score and pipes left.
 struct HUDView: View {
     let model: GameModel
     let onMenu: () -> Void
@@ -103,11 +106,11 @@ struct HUDView: View {
                 .foregroundStyle(.white)
                 .shadow(color: .black.opacity(0.6), radius: 0, x: 1, y: 1)
             }
-            TimerBar(fraction: model.timeFraction, secondsLeft: model.secondsLeft)
         }
     }
 }
 
+/// A full-width bar on the line between the flight scene and the table.
 struct TimerBar: View {
     let fraction: Double
     let secondsLeft: Double?
@@ -119,31 +122,34 @@ struct TimerBar: View {
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
-                Capsule().fill(.black.opacity(0.3))
-                Capsule().fill(color)
+                Rectangle().fill(Color.feltDark)
+                Rectangle().fill(color)
                     .frame(width: max(0, geo.size.width * fraction))
                 if let secondsLeft {
                     Text("\(Int(secondsLeft.rounded(.up)))s")
-                        .font(.system(size: 10, weight: .heavy, design: .rounded))
+                        .font(.system(size: 11, weight: .heavy, design: .rounded))
+                        .monospacedDigit()
                         .foregroundStyle(.white)
                         .shadow(color: .black, radius: 0, x: 1, y: 1)
                         .frame(maxWidth: .infinity)
                 }
             }
         }
-        .frame(height: 12)
-        .overlay(Capsule().stroke(.white.opacity(0.8), lineWidth: 1.5))
+        .frame(height: 14)
+        .overlay(alignment: .top) { Rectangle().fill(.black.opacity(0.55)).frame(height: 2) }
+        .overlay(alignment: .bottom) { Rectangle().fill(.black.opacity(0.35)).frame(height: 1) }
     }
 }
 
-/// Piles row, readout, play area, and the hand.
+/// Draw and discard piles, play area, and the hand. The pipe cards live on the
+/// pipes in the flight scene, and there is no "need" readout: the player reads
+/// the two pipe cards and does the math.
 struct TableView: View {
     let model: GameModel
 
     var body: some View {
         VStack(spacing: 10) {
             PilesRow(model: model)
-            Readout(model: model)
             PlayAreaView(model: model)
             Spacer(minLength: 0)
             HandView(model: model)
@@ -163,23 +169,10 @@ struct PilesRow: View {
     var body: some View {
         let game = model.table
         HStack(alignment: .bottom, spacing: 10) {
-            pile(title: "Bird at") {
-                if let card = game.currentPipe {
-                    CardView(card: card, kind: .pipe, size: CardMetrics.small)
-                } else {
-                    EmptyPileView(size: CardMetrics.small)
-                }
-            }
-            pile(title: "Next gap") {
-                if let card = game.targetPipe {
-                    CardView(card: card, kind: .pipe, size: CardMetrics.small)
-                        .id(card.id)
-                        .transition(.asymmetric(insertion: .scale.combined(with: .opacity), removal: .opacity))
-                } else {
-                    EmptyPileView(size: CardMetrics.small)
-                }
-            }
-            .animation(.spring(duration: 0.35), value: game.targetPipe?.id)
+            Text("Apart = add\nOn top = subtract")
+                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                .foregroundStyle(.white.opacity(0.65))
+                .fixedSize()
 
             Spacer(minLength: 4)
 
@@ -233,44 +226,6 @@ struct PilesRow: View {
     }
 }
 
-/// "Need +5" and the value of the cards in the play area.
-struct Readout: View {
-    let model: GameModel
-
-    var body: some View {
-        let distance = model.table.distance ?? 0
-        HStack(spacing: 10) {
-            HStack(spacing: 4) {
-                Image(systemName: distance > 0 ? "arrow.up" : (distance < 0 ? "arrow.down" : "arrow.right"))
-                Text("Need \(distance.signed)")
-            }
-            .font(.system(size: 22, weight: .black, design: .rounded))
-            .foregroundStyle(.yellow)
-
-            if let play = model.currentPlay {
-                Text(expression(play))
-                    .font(.system(size: 18, weight: .bold, design: .rounded))
-                    .foregroundStyle(play.value == distance ? Color.green : Color.white)
-                    .monospacedDigit()
-            } else if distance == 0, model.isPlaying {
-                Text("Pass, or shed a pair")
-                    .font(.system(size: 14, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.85))
-            }
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    private func expression(_ play: Play) -> String {
-        switch play {
-        case .single(let card): "\(card.value) = \(play.value.signed)"
-        case .sum(let a, let b): "\(a.value) + \(b.value) = \(play.value.signed)"
-        case .difference(let rear, let front): "\(rear.value) \u{2212} \(front.value) = \(play.value.signed)"
-        default: play.description
-        }
-    }
-}
-
 /// Where cards are played. Apart = add, on top = subtract (back minus front).
 struct PlayAreaView: View {
     let model: GameModel
@@ -286,7 +241,7 @@ struct PlayAreaView: View {
                 VStack(spacing: 4) {
                     Text("Drag or tap cards here")
                         .font(.system(size: 15, weight: .bold, design: .rounded))
-                    Text("Apart = add  \u{00B7}  On top = subtract")
+                    Text("A \u{2605} wild clears any pipe on its own")
                         .font(.system(size: 12, weight: .medium, design: .rounded))
                 }
                 .foregroundStyle(.white.opacity(0.7))
