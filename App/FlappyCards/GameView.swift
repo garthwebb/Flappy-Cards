@@ -327,7 +327,18 @@ struct HandView: View {
                 : 0
             HStack(spacing: spacing) {
                 ForEach(cards, id: \.id) { card in
+                    let missed = model.missedCardIDs.contains(card.id)
                     CardView(card: card)
+                        .overlay {
+                            if missed {
+                                RoundedRectangle(cornerRadius: 7)
+                                    .strokeBorder(.yellow, lineWidth: 4)
+                                    .shadow(color: .yellow, radius: 8)
+                            }
+                        }
+                        .scaleEffect(missed ? 1.12 : 1)
+                        .offset(y: missed ? -30 : 0)
+                        .zIndex(missed ? 1 : 0)
                         .opacity(model.dragging == card ? 0 : 1)
                         .onTapGesture { model.tapHandCard(card) }
                         .gesture(
@@ -340,8 +351,22 @@ struct HandView: View {
             }
             .frame(width: geo.size.width, height: geo.size.height)
             .animation(.spring(duration: 0.3), value: cards.map(\.id))
+            .animation(.spring(response: 0.35, dampingFraction: 0.55), value: model.missedCardIDs)
         }
         .frame(height: CardMetrics.size.height + 8)
+        .overlay(alignment: .top) {
+            if let missed = model.missedPlay {
+                Text("You had it: \(missed.displayText)")
+                    .font(.system(size: 15, weight: .heavy, design: .rounded))
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5)
+                    .background(.yellow, in: Capsule())
+                    .offset(y: -66)
+                    .transition(.scale.combined(with: .opacity))
+            }
+        }
+        .animation(.spring(duration: 0.3), value: model.missedPlay)
         .overlay(alignment: .topTrailing) {
             Text("\(model.table.hand.count) in hand")
                 .font(.system(size: 10, weight: .bold, design: .rounded))

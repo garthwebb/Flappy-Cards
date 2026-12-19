@@ -61,6 +61,11 @@ final class GameModel {
     /// True once the end animation has played and the results card should show.
     private(set) var showResults = false
 
+    /// After a timeout crash: a play the hand could have made. The hand pops
+    /// these cards up and highlights them before the results card shows.
+    private(set) var missedPlay: Play?
+    var missedCardIDs: Set<Int> { Set(missedPlay?.cards.map(\.id) ?? []) }
+
     /// Events the flight scene still has to animate.
     @ObservationIgnored private var sceneEvents: [GameEvent] = []
 
@@ -127,9 +132,17 @@ final class GameModel {
         evaluatePlayArea()
     }
 
-    /// The scene finished its crash or victory animation.
+    /// The scene finished its crash or victory animation. When the player had
+    /// a play in hand, hold the results a moment so the highlighted cards show.
     func finishGame() {
-        showResults = true
+        guard !showResults else { return }
+        guard missedPlay != nil else {
+            showResults = true
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { [weak self] in
+            self?.showResults = true
+        }
     }
 
     // MARK: - Player actions
@@ -253,9 +266,13 @@ final class GameModel {
                 sceneEvents.append(event)
             case .won:
                 sceneEvents.append(event)
-            case .lost:
+            case .lost(let reason):
                 crashCount += 1
                 dragging = nil
+                if reason == .timeout {
+                    missedPlay = Self.simplestPlay(game.legalPlays)
+                    if missedPlay != nil { returnAllToHand() }
+                }
                 sceneEvents.append(event)
             case .achievementUnlocked(let achievement, let points):
                 showBanner("\(achievement.displayName)! +\(points)")
@@ -266,6 +283,17 @@ final class GameModel {
             }
         }
         revision += 1
+    }
+
+    /// The easiest play to see: numbered cards before wilds, fewer cards first.
+    private static func simplestPlay(_ plays: [Play]) -> Play? {
+        plays
+            .filter { if case .pass = $0 { false } else { true } }
+            .min { a, b in
+                let wildA = a.cards.contains(where: \.isWild), wildB = b.cards.contains(where: \.isWild)
+                if wildA != wildB { return !wildA }
+                return a.cards.count < b.cards.count
+            }
     }
 
     private func showBanner(_ text: String) {
@@ -288,6 +316,20 @@ extension Achievement {
         case .bigFlap: "Big Flap"
         case .twoCardStreak: "Two-Card Streak"
         case .deepDive: "Deep Dive"
+        }
+    }
+}
+
+extension Play {
+    /// How the play reads to a person under size-only rules: "8 \u{2212} 3",
+    /// "2 + 3", "5", or "Wild".
+    var displayText: String {
+        switch self {
+        case .single(let card), .negativeSingle(let card): "\(card.value)"
+        case .sum(let a, let b): "\(a.value) + \(b.value)"
+        case .difference(let a, let b): "\(max(a.value, b.value)) \u{2212} \(min(a.value, b.value))"
+        case .wild: "Wild"
+        case .pass: "Pass"
         }
     }
 }

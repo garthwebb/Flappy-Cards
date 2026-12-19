@@ -154,6 +154,9 @@ struct ResultsView: View {
                     if score.winBonus > 0 { row("Win bonus", "\(score.winBonus)") }
                     if score.achievementPoints > 0 { row("Achievements", "\(score.achievementPoints)") }
                     row("Cards drawn", "\(game.stats.totalDraws)")
+                    if let missed = model.missedPlay {
+                        row("You had", missed.displayText)
+                    }
                 }
                 .font(.system(size: 15, weight: .medium, design: .rounded))
 
