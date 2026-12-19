@@ -62,6 +62,7 @@ Familiar tropes we keep on purpose:
 - **Difference:** drop the second card onto the first. It lands in front, offset so both values show, with a `-` badge. The value is the bigger card minus the smaller one, since only the size of the jump matters. Tap a card in the play area to send it back to the hand.
 - **Auto resolve:** as soon as the cards in the play area equal the distance, the play resolves. No confirm button.
 - **Wrong play:** if three cards are down and don't match, they shake and stay in place, and the player can drag one back. With one or two cards down nothing happens, since a third card may finish the play. Only time is lost.
+- **Pipes left:** a big badge in the top right. From 3 pipes left it turns yellow, pulses, and shakes as each pipe is cleared.
 - **Missed play:** if the timer runs out while the hand held a legal play, the simplest one pops up out of the hand, highlighted, before the results card.
 - **Draw:** tap the flap deck. One card per tap.
 - **Pass:** on a zero distance, a Pass button appears next to the play area.
@@ -71,7 +72,7 @@ Familiar tropes we keep on purpose:
 ## Game flow
 
 ```
-Title -> Difficulty select -> Deal -> [Turn loop] -> Win / Lose -> Results (score, achievements) -> Title
+Title -> Level select (locked levels shown) -> Deal -> [Turn loop] -> Win / Lose -> Results (score, achievements) -> Title
 ```
 
 Turn loop states in the rules engine: `revealing -> awaitingPlay -> (drawing)* -> resolving -> revealing`, ending in `won(reason)` or `lost(reason)`.

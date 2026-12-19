@@ -26,9 +26,9 @@ public struct GameConfig: Hashable, Codable, Sendable {
     /// Most cards in one play: 2 (v0) or 3 (three spread, a stack of three,
     /// or a stack of two plus a card apart).
     public var maxCardsPerPlay: Int
-    /// v0: emptying the hand wins the game. v1: it scores the Clean Hands
-    /// bonus and deals a fresh hand, and only clearing the course wins.
-    public var cleanHandsEndsGame: Bool
+    /// Whether emptying the hand wins. When it doesn't, it scores the Clean
+    /// Hands bonus and deals a fresh hand, and the flight goes on.
+    public var cleanHandsWin: CleanHandsWin
 
     public init(
         pipeDeck: DeckComposition = .uniform(maxValue: 10, copies: 2),
@@ -41,7 +41,7 @@ public struct GameConfig: Hashable, Codable, Sendable {
         distanceRule: DistanceRule = .magnitude,
         wildCards: Int = 4,
         maxCardsPerPlay: Int = 3,
-        cleanHandsEndsGame: Bool = false
+        cleanHandsWin: CleanHandsWin = .never
     ) {
         self.pipeDeck = pipeDeck
         self.flapDeck = flapDeck
@@ -53,7 +53,7 @@ public struct GameConfig: Hashable, Codable, Sendable {
         self.distanceRule = distanceRule
         self.wildCards = wildCards
         self.maxCardsPerPlay = maxCardsPerPlay
-        self.cleanHandsEndsGame = cleanHandsEndsGame
+        self.cleanHandsWin = cleanHandsWin
     }
 
     /// The rules as first written (v0): signed distances, no wild cards, two cards at most.
@@ -64,7 +64,7 @@ public struct GameConfig: Hashable, Codable, Sendable {
             distanceRule: .signed,
             wildCards: 0,
             maxCardsPerPlay: 2,
-            cleanHandsEndsGame: true
+            cleanHandsWin: .always
         )
     }
 
@@ -80,6 +80,16 @@ public struct GameConfig: Hashable, Codable, Sendable {
     public static func standard(_ difficulty: Difficulty = .normal) -> GameConfig {
         GameConfig(timer: difficulty.timer)
     }
+}
+
+public enum CleanHandsWin: Hashable, Codable, Sendable {
+    /// Emptying the hand always wins (v0, level 1).
+    case always
+    /// Emptying the hand wins if no more than this many cards were drawn
+    /// over the whole game (level 2). Otherwise it's a bonus and a new hand.
+    case withinDraws(Int)
+    /// Emptying the hand is a bonus and a new hand; only the course wins (level 3).
+    case never
 }
 
 public enum DistanceRule: String, Hashable, Codable, Sendable {

@@ -91,9 +91,23 @@ When your play matches the distance:
 
 ## End of the game
 
-**You win when** the pipe deck runs out (you cleared the last pipe).
+**You win when** the pipe deck runs out (you cleared the last pipe), or, on levels 1 and 2, when you empty your hand (see Levels).
 
-**Clean Hands:** when you play the last card in your hand, you score the Clean Hands bonus and are dealt a fresh hand of 7, and the flight goes on. (In v0 this won the game, but with three-card plays it ended most games after about 6 pipes.)
+**Clean Hands:** when you play the last card in your hand and that doesn't win, you score the Clean Hands bonus and are dealt a fresh hand of 7, and the flight goes on.
+
+## Levels
+
+Levels replace the easy/normal/hard picker. Each level unlocks the next when you meet its goal.
+
+| Level | Cards per play | Emptying your hand | Goal (unlocks the next level) | Timer |
+|---|---|---|---|---|
+| 1. Two Cards | up to 2 | wins | Win either way | Easy pace |
+| 2. Three Cards | up to 3 | wins if you've drawn **[tune]** 8 or fewer cards this game; otherwise bonus and a new hand | Win by emptying your hand | Normal pace |
+| 3. Full Flight | up to 3 | bonus and a new hand | Clear every pipe | Normal pace |
+
+On level 2, clearing the course is still a win, but it doesn't unlock level 3. The HUD shows "Draws N of 8" on level 2.
+
+In simulation, a greedy bot meets the level 2 goal in about 69% of games with a limit of 8 draws (49% at 4, 60% at 6, 75% at 10, 80% at 12). A person spots fewer plays than the bot, so 8 starts on the generous side.
 
 **You lose when:**
 
@@ -102,7 +116,7 @@ When your play matches the distance:
 
 ## Timer and difficulty
 
-The turn timer starts long and gets shorter with each pipe cleared, down to a floor. Difficulty sets the starting time, the step, and the floor. Starting values **[tune]**:
+The turn timer starts long and gets shorter with each pipe cleared, down to a floor. Each level uses one of these paces, which set the starting time, the step, and the floor. Starting values **[tune]**:
 
 | Difficulty | Start | Shorter by, per pipe | Floor |
 |---|---|---|---|

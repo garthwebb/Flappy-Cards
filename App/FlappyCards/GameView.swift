@@ -7,12 +7,15 @@ struct GameView: View {
     let model: GameModel
     let onRestart: () -> Void
     let onMenu: () -> Void
+    let onPlayLevel: (Level) -> Void
     @State private var scene: FlightScene
 
-    init(model: GameModel, onRestart: @escaping () -> Void, onMenu: @escaping () -> Void) {
+    init(model: GameModel, onRestart: @escaping () -> Void, onMenu: @escaping () -> Void,
+         onPlayLevel: @escaping (Level) -> Void) {
         self.model = model
         self.onRestart = onRestart
         self.onMenu = onMenu
+        self.onPlayLevel = onPlayLevel
         _scene = State(initialValue: FlightScene(model: model))
     }
 
@@ -57,7 +60,7 @@ struct GameView: View {
         .coordinateSpace(name: "table")
         .overlay {
             if model.showResults {
-                ResultsView(model: model, onRestart: onRestart, onMenu: onMenu)
+                ResultsView(model: model, onRestart: onRestart, onMenu: onMenu, onPlayLevel: onPlayLevel)
                     .transition(.opacity)
             }
         }
@@ -97,16 +100,58 @@ struct HUDView: View {
                     .contentTransition(.numericText())
                     .animation(.default, value: model.table.score.total)
                 Spacer()
-                VStack(alignment: .trailing, spacing: 0) {
-                    Text("\(model.table.pipesRemaining)")
-                        .font(.system(size: 16, weight: .heavy, design: .rounded))
-                    Text("pipes left")
-                        .font(.system(size: 10, weight: .semibold))
+                PipesLeftBadge(remaining: model.table.pipesRemaining)
+            }
+            if let limit = model.drawLimit {
+                let drawn = model.table.stats.totalDraws
+                HStack {
+                    Spacer()
+                    Text("Draws \(drawn) of \(limit)")
+                        .font(.system(size: 12, weight: .heavy, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(drawn > limit ? Color.red.opacity(0.85) : Color.black.opacity(0.3), in: Capsule())
                 }
-                .foregroundStyle(.white)
-                .shadow(color: .black.opacity(0.6), radius: 0, x: 1, y: 1)
             }
         }
+    }
+}
+
+/// How many pipes are left, big enough to read mid-flap. From 3 left it
+/// turns hot, pulses, and shakes each time one is cleared.
+struct PipesLeftBadge: View {
+    let remaining: Int
+    @State private var pulse = false
+
+    private var close: Bool { remaining <= 3 }
+
+    var body: some View {
+        VStack(spacing: -2) {
+            Text("\(remaining)")
+                .font(.system(size: 28, weight: .black, design: .rounded))
+                .monospacedDigit()
+                .contentTransition(.numericText(countsDown: true))
+            Text(remaining == 1 ? "pipe left" : "pipes left")
+                .font(.system(size: 10, weight: .heavy, design: .rounded))
+        }
+        .foregroundStyle(close ? .black : .white)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .background(
+            RoundedRectangle(cornerRadius: 10)
+                .fill(close ? AnyShapeStyle(Color.yellow) : AnyShapeStyle(Color.black.opacity(0.3)))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(close ? Color.orange : Color.white.opacity(0.6), lineWidth: close ? 3 : 1.5)
+        )
+        .scaleEffect(close && pulse ? 1.12 : 1)
+        .modifier(Shake(animatableData: close ? CGFloat(3 - remaining) : 0))
+        .animation(.linear(duration: 0.4), value: remaining)
+        .animation(close ? .easeInOut(duration: 0.45).repeatForever(autoreverses: true) : .default, value: pulse)
+        .onChange(of: close, initial: true) { _, isClose in pulse = isClose }
     }
 }
 
@@ -169,7 +214,7 @@ struct PilesRow: View {
     var body: some View {
         let game = model.table
         HStack(alignment: .bottom, spacing: 10) {
-            Text("Up to 3 cards\nApart = add\nOn top = subtract")
+            Text("Up to \(model.maxCards) cards\nApart = add\nOn top = subtract")
                 .font(.system(size: 12, weight: .semibold, design: .rounded))
                 .foregroundStyle(.white.opacity(0.65))
                 .fixedSize()

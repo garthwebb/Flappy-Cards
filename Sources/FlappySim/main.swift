@@ -107,11 +107,15 @@ let newTimers = Dictionary(uniqueKeysWithValues: Difficulty.allCases.map { ($0.r
 
 let setups: [(String, GameConfig, [String: TimerConfig])] = [
     ("v0: signed, 2 cards, no wilds", .v0(), oldTimers),
-    ("size only, 2 cards, 4 wilds, empty hand wins", GameConfig(timer: nil, maxCardsPerPlay: 2, cleanHandsEndsGame: true), newTimers),
-    ("size only, 3 cards, 4 wilds, empty hand wins", GameConfig(timer: nil, cleanHandsEndsGame: true), newTimers),
+    ("size only, 2 cards, 4 wilds, empty hand wins", GameConfig(timer: nil, maxCardsPerPlay: 2, cleanHandsWin: .always), newTimers),
+    ("size only, 3 cards, 4 wilds, empty hand wins", GameConfig(timer: nil, cleanHandsWin: .always), newTimers),
     ("size only, 3 cards, no wilds, new hand", GameConfig(timer: nil, wildCards: 0), newTimers),
     ("v1: size only, 3 cards, 4 wilds, new hand", GameConfig(timer: nil), newTimers),
-]
+] + Level.allCases.map { level in
+    var config = level.config
+    config.timer = nil
+    return ("Level \(level.rawValue)", config, Dictionary(uniqueKeysWithValues: ["easy", "normal", "hard"].map { ($0, level.pace.timer) }))
+}
 
 print("\(games) games per setup. Timeout estimate: \(thinkSeconds) s to think + \(secondsPerDraw) s per draw.")
 print("| Setup | Playable without drawing | Draws/turn | Turns with 3+ draws | Out of cards | Clean Hands wins | Hands emptied/game | Wilds/game | Avg hand | Pipes/game | Late turns easy / normal / hard | Games survived easy / normal / hard |")
@@ -124,4 +128,14 @@ for (name, config, timers) in setups {
     let dpt = Double(r.draws) / Double(max(1, r.turns))
     let wpg = Double(r.wildsPlayed) / Double(games)
     print("| \(name) | \(pct(r.playableAtStart, r.turns)) | \(String(format: "%.2f", dpt)) | \(pct(heavy, r.drawsPerTurn.count)) | \(pct(r.outOfCards, games)) | \(pct(r.cleanHands, games)) | \(String(format: "%.1f", Double(r.handsEmptied) / Double(games))) | \(String(format: "%.1f", wpg)) | \(String(format: "%.1f", Double(r.handAtStart) / Double(max(1, r.turns)))) | \(String(format: "%.1f", Double(r.pipes) / Double(games))) | \(late) | \(survive) |")
+}
+
+print("")
+print("Level 2: share of games won by emptying the hand, by draw limit")
+for limit in [4, 6, 8, 10, 12, 15] {
+    var config = Level.two.config
+    config.timer = nil
+    config.cleanHandsWin = .withinDraws(limit)
+    let r = try simulate(config)
+    print("- \(limit) draws: \(pct(r.cleanHands, games)) (pipes/game \(String(format: "%.1f", Double(r.pipes) / Double(games))))")
 }

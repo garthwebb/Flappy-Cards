@@ -582,3 +582,52 @@ final class CleanHandsRefillTests: XCTestCase {
     }
 }
 
+
+final class LevelTests: XCTestCase {
+    func testLevelRules() {
+        XCTAssertEqual(Level.one.config.maxCardsPerPlay, 2)
+        XCTAssertEqual(Level.one.config.cleanHandsWin, .always)
+        XCTAssertEqual(Level.two.config.maxCardsPerPlay, 3)
+        XCTAssertEqual(Level.two.config.cleanHandsWin, .withinDraws(Level.levelTwoDrawLimit))
+        XCTAssertEqual(Level.three.config.cleanHandsWin, .never)
+        XCTAssertEqual(Level.one.next, .two)
+        XCTAssertNil(Level.three.next)
+    }
+
+    func testGoals() {
+        XCTAssertTrue(Level.one.goalMet(by: .won(.courseCleared)))
+        XCTAssertTrue(Level.one.goalMet(by: .won(.cleanHands)))
+        XCTAssertFalse(Level.two.goalMet(by: .won(.courseCleared)))
+        XCTAssertTrue(Level.two.goalMet(by: .won(.cleanHands)))
+        XCTAssertTrue(Level.three.goalMet(by: .won(.courseCleared)))
+        XCTAssertFalse(Level.three.goalMet(by: .lost(.timeout)))
+    }
+
+    func testCleanHandsWithinDraws() throws {
+        func game(limit: Int) -> (Game, [Card]) {
+            var config = untimedV1
+            config.cleanHandsWin = .withinDraws(limit)
+            // A jump of 2; the flap deck's top card is a 4.
+            return makeGame(current: 1, target: 3, upcoming: [5, 5], hand: [2], flapDeck: [9, 9, 9, 4], config: config)
+        }
+
+        // One draw, then 4 - 2 empties the hand: within a limit of 1, a win.
+        var (allowed, hand) = game(limit: 1)
+        try allowed.draw()
+        try allowed.apply(.difference(rear: allowed.hand.last!, front: hand[0]))
+        XCTAssertEqual(allowed.phase, .won(.cleanHands))
+
+        // Same play with a limit of 0: a bonus and a new hand instead.
+        var (over, hand2) = game(limit: 0)
+        try over.draw()
+        try over.apply(.difference(rear: over.hand.last!, front: hand2[0]))
+        XCTAssertEqual(over.phase, .revealing)
+        XCTAssertEqual(over.hand.count, 5, "Dealt the three 9s, then the reshuffled discard")
+        XCTAssertEqual(over.stats.cleanHands, 1)
+
+        // No draws at all: a win even with a limit of 0.
+        var (clean, hand3) = game(limit: 0)
+        try clean.apply(.single(hand3[0]))
+        XCTAssertEqual(clean.phase, .won(.cleanHands))
+    }
+}

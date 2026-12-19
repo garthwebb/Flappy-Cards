@@ -24,7 +24,7 @@ public enum WinReason: Hashable, Codable, Sendable {
     /// Cleared the last pipe.
     case courseCleared
     /// Played the last card in the hand ("Clean Hands"), when
-    /// `GameConfig.cleanHandsEndsGame` is on.
+    /// `GameConfig.cleanHandsWin` allows it.
     case cleanHands
 }
 
@@ -271,7 +271,7 @@ public struct Game: Hashable, Codable, Sendable {
         timeLimit = nil
         timeRemaining = nil
 
-        if hand.isEmpty, config.cleanHandsEndsGame {
+        if hand.isEmpty, cleanHandsWins {
             win(.cleanHands, into: &events)
             return events
         }
@@ -297,6 +297,15 @@ public struct Game: Hashable, Codable, Sendable {
     }
 
     // MARK: - Private
+
+    /// Whether emptying the hand right now wins the game.
+    private var cleanHandsWins: Bool {
+        switch config.cleanHandsWin {
+        case .always: true
+        case .withinDraws(let limit): stats.totalDraws <= limit
+        case .never: false
+        }
+    }
 
     /// Takes the top flap card, reshuffling the discard first if the deck is empty.
     private mutating func takeFromFlapDeck(into events: inout [GameEvent]) -> Card? {

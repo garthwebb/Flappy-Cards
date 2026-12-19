@@ -15,23 +15,29 @@ struct FlappyCardsApp: App {
 /// Title screen, or a game in progress.
 struct RootView: View {
     @State private var model: GameModel?
-    @AppStorage("difficulty") private var difficultyRaw = Difficulty.normal.rawValue
+    @AppStorage("level") private var levelRaw = Level.one.rawValue
+    @AppStorage(GameModel.unlockedLevelKey) private var unlockedRaw = Level.one.rawValue
 
-    private var difficulty: Difficulty { Difficulty(rawValue: difficultyRaw) ?? .normal }
+    private var unlocked: Level { Level(rawValue: max(1, unlockedRaw)) ?? .three }
+    private var level: Level { min(Level(rawValue: levelRaw) ?? .one, unlocked) }
 
     var body: some View {
         ZStack {
             if let model {
                 GameView(
                     model: model,
-                    onRestart: { self.model = GameModel(difficulty: model.difficulty) },
-                    onMenu: { self.model = nil }
+                    onRestart: { self.model = GameModel(level: model.level) },
+                    onMenu: { self.model = nil },
+                    onPlayLevel: { next in
+                        levelRaw = next.rawValue
+                        self.model = GameModel(level: next)
+                    }
                 )
                 .id(model.id)
                 .transition(.opacity)
             } else {
-                TitleView(difficultyRaw: $difficultyRaw) {
-                    model = GameModel(difficulty: difficulty)
+                TitleView(levelRaw: $levelRaw, unlocked: unlocked) {
+                    model = GameModel(level: level)
                 }
                 .transition(.opacity)
             }
@@ -41,7 +47,8 @@ struct RootView: View {
 }
 
 struct TitleView: View {
-    @Binding var difficultyRaw: String
+    @Binding var levelRaw: Int
+    let unlocked: Level
     let onPlay: () -> Void
     @State private var bob = false
 
@@ -53,10 +60,10 @@ struct TitleView: View {
             )
             .ignoresSafeArea()
 
-            VStack(spacing: 22) {
+            VStack(spacing: 18) {
                 Spacer()
                 Text("Flappy\nCards")
-                    .font(.system(size: 64, weight: .black, design: .rounded))
+                    .font(.system(size: 56, weight: .black, design: .rounded))
                     .multilineTextAlignment(.center)
                     .lineSpacing(-8)
                     .foregroundStyle(.white)
@@ -73,13 +80,15 @@ struct TitleView: View {
                     .multilineTextAlignment(.center)
                     .foregroundStyle(Color(white: 0.2))
 
-                Picker("Difficulty", selection: $difficultyRaw) {
-                    ForEach(Difficulty.allCases, id: \.rawValue) { level in
-                        Text(level.rawValue.capitalized).tag(level.rawValue)
+                HStack(spacing: 8) {
+                    ForEach(Level.allCases, id: \.self) { level in
+                        LevelTile(level: level, selected: level.rawValue == levelRaw,
+                                  locked: level > unlocked) {
+                            levelRaw = level.rawValue
+                        }
                     }
                 }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, 40)
+                .padding(.horizontal, 16)
 
                 Button(action: onPlay) {
                     Text("Flap!")
@@ -92,9 +101,8 @@ struct TitleView: View {
 
                 VStack(alignment: .leading, spacing: 6) {
                     howTo("arrow.up.and.down", "Read the cards on the pipes. Make the jump between them: 8 to 3 is 5, up or down.")
-                    howTo("plus", "Play up to 3 cards. Cards apart add. Tap a card to drop it in.")
+                    howTo("plus", "Cards apart add. Tap a card to drop it in.")
                     howTo("minus", "Drag a card on top of another to subtract, in the order you stack them.")
-                    howTo("hand.raised", "Empty your hand for a bonus and a fresh deal.")
                     howTo("star.fill", "A wild card clears any pipe on its own.")
                     howTo("rectangle.stack", "Stuck? Tap the deck to draw. The clock keeps falling.")
                 }
@@ -117,11 +125,74 @@ struct TitleView: View {
     }
 }
 
+extension Level {
+    var title: String {
+        switch self {
+        case .one: "Two Cards"
+        case .two: "Three Cards"
+        case .three: "Full Flight"
+        }
+    }
+
+    /// What it takes to pass the level.
+    var goal: String {
+        switch self {
+        case .one: "Clear the course or empty your hand."
+        case .two: "Empty your hand, drawing \(Level.levelTwoDrawLimit) or fewer."
+        case .three: "Clear every pipe. An empty hand deals again."
+        }
+    }
+}
+
+/// A level on the title screen: number, name, goal, and a lock until earned.
+struct LevelTile: View {
+    let level: Level
+    let selected: Bool
+    let locked: Bool
+    let onSelect: () -> Void
+
+    var body: some View {
+        Button(action: onSelect) {
+            VStack(spacing: 3) {
+                HStack(spacing: 4) {
+                    if locked { Image(systemName: "lock.fill").font(.system(size: 11, weight: .bold)) }
+                    Text("Level \(level.rawValue)")
+                        .font(.system(size: 12, weight: .heavy, design: .rounded))
+                }
+                Text(level.title)
+                    .font(.system(size: 15, weight: .black, design: .rounded))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Text(locked ? "Pass level \(level.rawValue - 1) to unlock" : level.goal)
+                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                    .multilineTextAlignment(.center)
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(locked ? Color(white: 0.45) : Color(white: 0.12))
+            .padding(8)
+            .frame(maxWidth: .infinity, minHeight: 96, alignment: .top)
+            .background(
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(locked ? Color.white.opacity(0.35) : (selected ? Color.yellow : Color.white.opacity(0.8)))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(selected && !locked ? Color.black.opacity(0.7) : Color.black.opacity(0.15),
+                            lineWidth: selected && !locked ? 2.5 : 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .disabled(locked)
+    }
+}
+
 /// Game over card: win or crash, score breakdown, and a fast restart.
 struct ResultsView: View {
     let model: GameModel
     let onRestart: () -> Void
     let onMenu: () -> Void
+    let onPlayLevel: (Level) -> Void
 
     private var headline: (title: String, subtitle: String) {
         switch model.table.phase {
@@ -149,6 +220,19 @@ struct ResultsView: View {
                     .font(.system(size: 54, weight: .black, design: .rounded))
                     .foregroundStyle(.orange)
 
+                if let next = model.unlockedLevel {
+                    Label("Level \(next.rawValue) unlocked: \(next.title)", systemImage: "lock.open.fill")
+                        .font(.system(size: 15, weight: .heavy, design: .rounded))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(.yellow, in: Capsule())
+                } else if !model.level.goalMet(by: game.phase) {
+                    Text("Level \(model.level.rawValue) goal: \(model.level.goal)")
+                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(.secondary)
+                }
+
                 VStack(spacing: 4) {
                     row("Pipes cleared", "\(game.pipesCleared)  (\(score.pipePoints))")
                     row("Time bonus", "\(score.timePoints)")
@@ -174,11 +258,21 @@ struct ResultsView: View {
                 HStack(spacing: 12) {
                     Button("Menu", action: onMenu)
                         .buttonStyle(.bordered)
-                    Button(action: onRestart) {
-                        Text("Flap again").fontWeight(.heavy).padding(.horizontal, 8)
+                    if let next = model.unlockedLevel {
+                        Button("Again", action: onRestart)
+                            .buttonStyle(.bordered)
+                        Button { onPlayLevel(next) } label: {
+                            Text("Level \(next.rawValue)").fontWeight(.heavy).padding(.horizontal, 4)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.orange)
+                    } else {
+                        Button(action: onRestart) {
+                            Text("Flap again").fontWeight(.heavy).padding(.horizontal, 8)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.orange)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.orange)
                 }
                 .font(.system(.title3, design: .rounded))
                 .padding(.top, 6)

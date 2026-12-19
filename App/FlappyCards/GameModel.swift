@@ -12,7 +12,7 @@ import FlappyCardsCore
 @Observable
 final class GameModel {
     let id = UUID()
-    let difficulty: Difficulty
+    let level: Level
 
     /// The live engine state. Not observed directly, so the clock running every
     /// frame doesn't redraw the whole table. Views read `table` instead.
@@ -33,7 +33,8 @@ final class GameModel {
     // Play area: up to three cards, in stacks. Stacks sit apart and add; the
     // cards in a stack subtract in the order they were placed (first is the base).
     private(set) var playArea: [[Card]] = []
-    static let maxCards = 3
+    /// Most cards in the play area: 2 on level 1, 3 after that.
+    var maxCards: Int { game.config.maxCardsPerPlay }
 
     /// Every card in the play area.
     var playAreaCards: [Card] { playArea.flatMap { $0 } }
@@ -65,9 +66,21 @@ final class GameModel {
     /// Events the flight scene still has to animate.
     @ObservationIgnored private var sceneEvents: [GameEvent] = []
 
-    init(difficulty: Difficulty, seed: UInt64? = nil) {
-        self.difficulty = difficulty
-        self.game = Game(config: .standard(difficulty), seed: seed)
+    /// The level this game unlocked by meeting its goal, if any.
+    private(set) var unlockedLevel: Level?
+
+    /// UserDefaults key for the highest level the player has unlocked.
+    static let unlockedLevelKey = "unlockedLevel"
+
+    init(level: Level, seed: UInt64? = nil) {
+        self.level = level
+        self.game = Game(config: level.config, seed: seed)
+    }
+
+    /// Level 2's draw limit, when this level has one.
+    var drawLimit: Int? {
+        if case .withinDraws(let limit) = game.config.cleanHandsWin { return limit }
+        return nil
     }
 
     // MARK: - Reading
@@ -138,6 +151,7 @@ final class GameModel {
     /// a play in hand, hold the results a moment so the highlighted cards show.
     func finishGame() {
         guard !showResults else { return }
+        recordUnlock()
         guard missedPlay != nil else {
             showResults = true
             return
@@ -170,7 +184,7 @@ final class GameModel {
 
     /// Tap a hand card: drop it into the play area, apart from any cards there.
     func tapHandCard(_ card: Card) {
-        guard !game.phase.isOver, playAreaCards.count < Self.maxCards else { return }
+        guard !game.phase.isOver, playAreaCards.count < maxCards else { return }
         playArea.append([card])
         evaluatePlayArea()
     }
@@ -209,7 +223,7 @@ final class GameModel {
         remove(card)
 
         guard inArea else { return }
-        guard playAreaCards.count < Self.maxCards else {
+        guard playAreaCards.count < maxCards else {
             playArea = before // Play area full; the card snaps back.
             return
         }
@@ -240,7 +254,7 @@ final class GameModel {
         if game.isLegal(play), let events = try? game.apply(play) {
             playArea = []
             handle(events)
-        } else if playAreaCards.count == Self.maxCards {
+        } else if playAreaCards.count == maxCards {
             shakeCount += 1
         }
     }
@@ -287,6 +301,17 @@ final class GameModel {
             }
         }
         revision += 1
+    }
+
+    /// Meeting the level's goal unlocks the next level, once.
+    private func recordUnlock() {
+        guard unlockedLevel == nil, level.goalMet(by: game.phase), let next = level.next else { return }
+        let defaults = UserDefaults.standard
+        let highest = max(1, defaults.integer(forKey: Self.unlockedLevelKey))
+        if next.rawValue > highest {
+            defaults.set(next.rawValue, forKey: Self.unlockedLevelKey)
+            unlockedLevel = next
+        }
     }
 
     /// The easiest play to see: numbered cards before wilds, fewer cards first.
