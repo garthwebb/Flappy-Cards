@@ -31,14 +31,13 @@ Familiar tropes we keep on purpose:
 
 ```
 +---------------------------+
-|  score        timer bar   |
+|  score       pipes left   |
 |                           |
-|     flight scene          |  ~55% of the screen
-|   (bird, pipes, ground)   |
-|                           |
-+---------------------------+
-| pipe deck | track | flap  |  piles row
-|   [10]    |  [5]  | deck  |
+|     flight scene          |  ~46% of the screen
+|   (bird, pipes, ground,   |  pipe cards are dealt
+|    [5]       [10])        |  onto the pipes
++=========timer bar=========+  on the seam
+| hint      pass draw disc. |  piles row
 |        play area          |  drop cards here
 |                           |
 |   hand (fanned, 7+ cards) |
@@ -48,7 +47,8 @@ Familiar tropes we keep on purpose:
 ## Flight scene
 
 - **The pipe card value is the gap height.** Pipe values 1 to 10 map to 10 height bands. The bird sits at the height of the track card, and the next gap is at the height of the face-up pipe deck card. The vertical gap between them is the flap distance, so the scene shows the problem directly.
-- **The fall is the timer.** When a turn starts, the bird begins a slow glide downward. Its fall is timed to hit the ground (or the lower pipe) exactly when the timer runs out. The timer bar at the top mirrors this for precision.
+- **Pipe cards are dealt onto the pipes.** Each pipe carries its own big card right beside its gap, dealt on with a flick as the pipe scrolls in. There is no separate pipe pile on the table and no "need" number: the player reads the two cards on the pipes and works out the jump. This keeps their eyes on the bird.
+- **The fall is the timer.** When a turn starts, the bird begins a slow glide downward. Its fall is timed to hit the ground (or the lower pipe) exactly when the timer runs out. The timer bar on the seam between the sky and the felt mirrors this for precision.
 - **Success:** the bird flaps up or dives down to the gap, passes through, and the course scrolls to the next pipe set.
 - **Failure:** the bird hits the pipe or the ground, with a short crash animation and screen shake, then the game over card.
 - **Zero distance:** the bird glides level through the gap.
@@ -58,17 +58,21 @@ Familiar tropes we keep on purpose:
 
 - **Play a card:** drag it from the hand into the play area.
 - **Sum:** drop a second card in the play area away from the first. The cards sit apart with a visible `+` between them.
-- **Difference:** drop the second card onto the first. It lands in front, offset so both values show, with a `-` badge. The card underneath is the rear and the dropped card is the front, so the value is rear - front. Tap the pair to swap which card is in front.
+- **Three cards:** up to three cards per play. Three apart add; a third card dropped on a stack of two is subtracted too (first placed is the base); a stack of two plus a card apart adds the stack's size to the card.
+- **Difference:** drop the second card onto the first. It lands in front, offset so both values show, with a `-` badge. The value is the bigger card minus the smaller one, since only the size of the jump matters. Tap a card in the play area to send it back to the hand.
 - **Auto resolve:** as soon as the cards in the play area equal the distance, the play resolves. No confirm button.
-- **Wrong play:** if two cards are down and don't match, they shake and stay in place, and the player can drag one back or swap. Only time is lost.
+- **Wrong play:** if three cards are down and don't match, they shake and stay in place, and the player can drag one back. With one or two cards down nothing happens, since a third card may finish the play. Only time is lost.
+- **Pipes left:** a big badge in the top right. From 3 pipes left it turns yellow, pulses, and shakes as each pipe is cleared.
+- **Missed play:** if the timer runs out while the hand held a legal play, the simplest one pops up out of the hand, highlighted, before the results card.
 - **Draw:** tap the flap deck. One card per tap.
 - **Pass:** on a zero distance, a Pass button appears next to the play area.
-- A live readout above the play area shows the current value against the target, for example `3 - 8 = -5 / -5`.
+- **Wild:** a wild card dropped in the play area on its own clears the pipe.
+- No readout of the target or of the play's value: the math is the player's job.
 
 ## Game flow
 
 ```
-Title -> Difficulty select -> Deal -> [Turn loop] -> Win / Lose -> Results (score, achievements) -> Title
+Title -> Level select (locked levels shown) -> Deal -> [Turn loop] -> Win / Lose -> Results (score, achievements) -> Title
 ```
 
 Turn loop states in the rules engine: `revealing -> awaitingPlay -> (drawing)* -> resolving -> revealing`, ending in `won(reason)` or `lost(reason)`.
@@ -109,13 +113,16 @@ Bots: a **greedy** bot (plays the two-card play that sheds the most cards, else 
 
 Parameters to sweep: pipe copies per value, flap copies per value, flap value range (M), hand size, and whether to weight the flap deck toward small values.
 
+Run it with `swift run -c release FlappySim [games]`. It prints a table comparing rule sets (see the v1 results in [RULES.md](RULES.md#tuning-notes-v1)).
+
 ## Open items and tuning
 
 | Item | Current value | How we decide |
 |---|---|---|
 | Copies per value, pipe and flap decks | 2 and 4 | Monte Carlo |
 | Flap value range | 1 to 15 | Monte Carlo. Distances only reach plus or minus 9, so values over 10 are only useful in differences. |
-| Single card only positive | Yes | Playtest. Garth is open to allowing negative singles if the imbalance feels odd. |
+| Direction of the jump | Doesn't matter (size only) since v1 | Playtest 1 showed players only subtracted, because sums can't go negative and big dives were hard. Decided 2026-12-18. |
+| Wild cards in the flap deck | 4 | Monte Carlo, then playtest |
 | Timer start, step, floor per difficulty | See RULES.md | Slow bot sim, then playtest |
 | Score values and achievement list | See RULES.md | Playtest |
 | "Nothing left to draw" loss | Only when deck and discard are both empty | Sim will show if it can ever happen. May need a reshuffle cap. |
