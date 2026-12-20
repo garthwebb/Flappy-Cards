@@ -42,6 +42,6 @@ xcodebuild -project App/FlappyCards.xcodeproj -scheme FlappyCards \
 - **Drag** a card on top of another to **subtract**: back card minus front card. Tap the pair to swap which is in front.
 - The play goes through as soon as the cards match. Two cards that don't match shake; tap or drag one out to take it back.
 - **Tap the deck** to draw. On a zero, a **Pass** button appears (or shed a matching pair).
-- The bird falls as the timer runs. Hit the ground and it's over. Clear every pipe, or empty your hand, to win.
+- The bird drifts toward the next pipe as the timer runs, and flies to the height your cards make. Hit the pipe and it's over. Clear every pipe, or empty your hand, to win.
 
 The art is placeholder, drawn in code: our own card-bird, suit-stamped pipes, and ground.
