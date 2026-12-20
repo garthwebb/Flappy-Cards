@@ -48,7 +48,8 @@ Familiar tropes we keep on purpose:
 
 - **The pipe card value is the gap height.** Pipe values 1 to 10 map to 10 height bands. The bird sits at the height of the track card, and the next gap is at the height of the face-up pipe deck card. The vertical gap between them is the flap distance, so the scene shows the problem directly.
 - **Pipe cards are dealt onto the pipes.** Each pipe carries its own big card right beside its gap, dealt on with a flick as the pipe scrolls in. There is no separate pipe pile on the table and no "need" number: the player reads the two cards on the pipes and works out the jump. This keeps their eyes on the bird.
-- **The fall is the timer.** When a turn starts, the bird begins a slow glide downward. Its fall is timed to hit the ground (or the lower pipe) exactly when the timer runs out. The timer bar on the seam between the sky and the felt mirrors this for precision.
+- **The drift is the timer.** When a turn starts, the bird drifts slowly right toward the next pipe, timed to smack into it exactly when the timer runs out. The timer bar on the seam between the sky and the felt mirrors this for precision.
+- **The bird follows the cards.** While the player builds a play, the bird flies to the height the play area makes: the play's size, counted from the current gap toward the next one. Lay a 10 and it climbs; stack a 9 on it and it drops back. A right play lines it up with the gap.
 - **Success:** the bird flaps up or dives down to the gap, passes through, and the course scrolls to the next pipe set.
 - **Failure:** the bird hits the pipe or the ground, with a short crash animation and screen shake, then the game over card.
 - **Zero distance:** the bird glides level through the gap.
