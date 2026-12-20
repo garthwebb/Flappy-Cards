@@ -28,15 +28,24 @@ struct GameView: View {
                     HUDView(model: model, onMenu: onMenu)
                         .padding(.horizontal, 12)
                         .padding(.top, 4)
-                    if let banner = model.banner {
-                        Text(banner)
-                            .font(.system(.headline, design: .rounded).weight(.heavy))
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(.yellow, in: Capsule())
-                            .overlay(Capsule().stroke(.black.opacity(0.6), lineWidth: 2))
-                            .padding(.top, 56)
-                            .transition(.scale.combined(with: .opacity))
+                    if let banner = model.banner, banner.achievement == nil {
+                        VStack(spacing: 2) {
+                            Text(banner.title)
+                                .font(.system(.headline, design: .rounded).weight(.heavy))
+                            if let detail = banner.detail {
+                                Text(detail)
+                                    .font(.system(.caption, design: .rounded).weight(.semibold))
+                                    .multilineTextAlignment(.center)
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(.yellow, in: RoundedRectangle(cornerRadius: 18))
+                        .overlay(RoundedRectangle(cornerRadius: 18).stroke(.black.opacity(0.6), lineWidth: 2))
+                        .padding(.top, 56)
+                        .padding(.horizontal, 24)
+                        .id(banner.id)
+                        .transition(.scale.combined(with: .opacity))
                     }
                 }
                 .frame(height: geo.size.height * 0.46)
@@ -58,6 +67,13 @@ struct GameView: View {
             }
         }
         .coordinateSpace(name: "table")
+        .overlay {
+            // Achievements get the whole screen so they can fall, fly, and drop pieces.
+            if let banner = model.banner, let achievement = banner.achievement {
+                AchievementFlourish(achievement: achievement, points: banner.points, detail: banner.detail)
+                    .id(banner.id)
+            }
+        }
         .overlay {
             if model.showResults {
                 ResultsView(model: model, onRestart: onRestart, onMenu: onMenu, onPlayLevel: onPlayLevel)
