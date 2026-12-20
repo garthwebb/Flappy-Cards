@@ -8,8 +8,8 @@ import FlappyCardsCore
 /// the pipe it last cleared (the track card) and drifts right as the turn timer
 /// runs, reaching the next pipe exactly when time runs out and crashing into it.
 /// While the player builds a play, the bird flies to the height the cards in
-/// the play area make: the play's size, counted from the current gap toward
-/// the target gap, so a right play lines the bird up with the gap. On a clear
+/// the play area make, counted from the current gap: a positive value climbs,
+/// a negative one (a stack with the bigger card on top) dives. On a clear
 /// it flaps (or dives) through the gap and the course scrolls one pipe along.
 ///
 /// The scene also drives the game clock: `update(_:)` calls `model.tick(_:)`.
@@ -71,14 +71,11 @@ final class FlightScene: SKScene {
     private var contactX: CGFloat { targetPipeX - pipeHalfWidth - beakReach }
 
     /// The height for a play value, in gap units counted from the current
-    /// pipe toward the target pipe (up when they are level). Not clamped to
+    /// pipe: positive goes up, negative (a stack) goes down. Not clamped to
     /// the 1...10 gaps, so an overshoot shows; only the sky and ground stop it.
     private func aimY(for playValue: Int) -> CGFloat {
-        let game = model.game
-        let current = game.currentPipe?.value ?? 5
-        let distance = game.distance ?? 0
-        let direction = distance < 0 ? -1 : 1
-        let level = CGFloat(current + direction * abs(playValue))
+        let current = model.game.currentPipe?.value ?? 5
+        let level = CGFloat(current + playValue)
         let minY = groundHeight + gapHalf + 6
         let maxY = size.height - gapHalf - 6
         let y = minY + (maxY - minY) * (level - 1) / 9
