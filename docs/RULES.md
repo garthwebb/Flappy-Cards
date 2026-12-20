@@ -136,8 +136,9 @@ A game ends in a win or a loss, and points come from pipes cleared plus achievem
 | Time left on the clock when you clear a pipe | 10 per second left, rounded down |
 | Win by clearing the course | 1,000 |
 | Emptying your hand ("Clean Hands"), each time | 500 |
+| Each achievement below, once per game | 250 |
 
-Candidate achievements (one-off bonuses, list to be finalized):
+Achievements are one-off bonuses (list to be finalized). Each one pops up over the scene the moment it's earned, with its points and what earned it; if several land on the same pipe they show one after another. The results card lists every achievement from the game with the pipe it came on and its points.
 
 - **No Draws**: clear 5 pipes in a row without drawing.
 - **Shed Pair**: use a zero distance to shed a matched pair.

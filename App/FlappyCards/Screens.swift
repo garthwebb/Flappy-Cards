@@ -240,7 +240,6 @@ struct ResultsView: View {
                         row("Clean Hands \u{00D7}\(game.stats.cleanHands)", "\(score.cleanHandsPoints)")
                     }
                     if score.winBonus > 0 { row("Win bonus", "\(score.winBonus)") }
-                    if score.achievementPoints > 0 { row("Achievements", "\(score.achievementPoints)") }
                     row("Cards drawn", "\(game.stats.totalDraws)")
                     if let missed = model.missedPlay {
                         row("You had", missed.displayText)
@@ -248,11 +247,21 @@ struct ResultsView: View {
                 }
                 .font(.system(size: 15, weight: .medium, design: .rounded))
 
-                if !score.achievements.isEmpty {
-                    Text(score.achievements.map(\.displayName).sorted().joined(separator: " \u{00B7} "))
-                        .font(.system(size: 13, weight: .bold, design: .rounded))
-                        .multilineTextAlignment(.center)
-                        .foregroundStyle(Color(red: 0.75, green: 0.5, blue: 0))
+                if !model.earnedAchievements.isEmpty {
+                    // Each achievement on its own line: which pipe, what for, how many points.
+                    VStack(spacing: 4) {
+                        ForEach(model.earnedAchievements, id: \.self) { earned in
+                            VStack(spacing: 0) {
+                                row("\(earned.achievement.displayName) \u{00B7} pipe \(earned.pipe)", "+\(earned.points)")
+                                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                                Text(earned.achievement.detail(game.config.achievements))
+                                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                                    .foregroundStyle(.secondary)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                    }
+                    .foregroundStyle(Color(red: 0.75, green: 0.5, blue: 0))
                 }
 
                 HStack(spacing: 12) {

@@ -52,8 +52,13 @@ final class GameModel {
     private(set) var drawCount = 0
 
     /// A short message such as an achievement, shown briefly over the scene.
-    private(set) var banner: String?
-    @ObservationIgnored private var bannerToken = 0
+    /// Messages that arrive together queue up so each one gets its turn.
+    private(set) var banner: Banner?
+    @ObservationIgnored private var bannerQueue: [Banner] = []
+    @ObservationIgnored private var bannerCount = 0
+
+    /// Achievements earned this game, in the order they happened, for the results card.
+    private(set) var earnedAchievements: [EarnedAchievement] = []
 
     /// True once the end animation has played and the results card should show.
     private(set) var showResults = false
@@ -291,7 +296,9 @@ final class GameModel {
                 }
                 sceneEvents.append(event)
             case .achievementUnlocked(let achievement, let points):
-                showBanner("\(achievement.displayName)! +\(points)")
+                // Events are handled after the engine counts the pipe, so this is its number.
+                earnedAchievements.append(EarnedAchievement(achievement: achievement, points: points, pipe: game.pipesCleared))
+                showBanner("\(achievement.displayName)! +\(points)", detail: achievement.detail(game.config.achievements))
             case .reshuffled(let count):
                 showBanner("Reshuffled \(count) cards")
             case .cleanHands(let bonus, _):
@@ -325,15 +332,41 @@ final class GameModel {
             }
     }
 
-    private func showBanner(_ text: String) {
-        banner = text
-        bannerToken += 1
-        let token = bannerToken
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { [weak self] in
-            guard let self, self.bannerToken == token else { return }
-            self.banner = nil
+    /// Queues a banner. Each one stays up long enough to read, then the next shows.
+    private func showBanner(_ title: String, detail: String? = nil) {
+        bannerCount += 1
+        bannerQueue.append(Banner(id: bannerCount, title: title, detail: detail))
+        if banner == nil { showNextBanner() }
+    }
+
+    private func showNextBanner() {
+        guard !bannerQueue.isEmpty else {
+            banner = nil
+            return
+        }
+        let next = bannerQueue.removeFirst()
+        banner = next
+        let seconds = next.detail == nil ? 1.8 : 2.4
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+            guard let self, self.banner?.id == next.id else { return }
+            self.showNextBanner()
         }
     }
+}
+
+/// A message over the flight scene: a headline and an optional line explaining it.
+struct Banner: Equatable {
+    let id: Int
+    let title: String
+    let detail: String?
+}
+
+/// One achievement as it happened: what, for how much, and on which pipe.
+struct EarnedAchievement: Hashable {
+    let achievement: Achievement
+    let points: Int
+    /// The pipe it was earned on, counting from 1.
+    let pipe: Int
 }
 
 extension Achievement {
@@ -346,6 +379,23 @@ extension Achievement {
         case .twoCardStreak: "Two-Card Streak"
         case .deepDive: "Deep Dive"
         }
+    }
+
+    /// What earned it, in a few words.
+    func detail(_ thresholds: AchievementConfig) -> String {
+        switch self {
+        case .noDraws: "\(thresholds.noDrawsStreak) pipes in a row without drawing"
+        case .shedPair: "Stacked a matched pair on a level pipe"
+        case .clutch: "Cleared with under \(Self.seconds(thresholds.clutchSeconds)) left"
+        case .bigFlap: "Cleared a gap of \(thresholds.bigFlapDistance) or more"
+        case .twoCardStreak: "\(thresholds.twoCardStreak) pipes in a row with multi-card plays"
+        case .deepDive: "Dropped to a lower pipe with a two-card stack"
+        }
+    }
+
+    private static func seconds(_ value: Double) -> String {
+        let whole = value == value.rounded() ? "\(Int(value))" : String(format: "%.1f", value)
+        return value == 1 ? "1 second" : "\(whole) seconds"
     }
 }
 
