@@ -298,7 +298,8 @@ final class GameModel {
             case .achievementUnlocked(let achievement, let points):
                 // Events are handled after the engine counts the pipe, so this is its number.
                 earnedAchievements.append(EarnedAchievement(achievement: achievement, points: points, pipe: game.pipesCleared))
-                showBanner("\(achievement.displayName)! +\(points)", detail: achievement.detail(game.config.achievements))
+                showBanner("\(achievement.displayName)! +\(points)", detail: achievement.detail(game.config.achievements),
+                           achievement: achievement, points: points)
             case .reshuffled(let count):
                 showBanner("Reshuffled \(count) cards")
             case .cleanHands(let bonus, _):
@@ -333,9 +334,9 @@ final class GameModel {
     }
 
     /// Queues a banner. Each one stays up long enough to read, then the next shows.
-    private func showBanner(_ title: String, detail: String? = nil) {
+    private func showBanner(_ title: String, detail: String? = nil, achievement: Achievement? = nil, points: Int = 0) {
         bannerCount += 1
-        bannerQueue.append(Banner(id: bannerCount, title: title, detail: detail))
+        bannerQueue.append(Banner(id: bannerCount, title: title, detail: detail, achievement: achievement, points: points))
         if banner == nil { showNextBanner() }
     }
 
@@ -346,7 +347,8 @@ final class GameModel {
         }
         let next = bannerQueue.removeFirst()
         banner = next
-        let seconds = next.detail == nil ? 1.8 : 2.4
+        // Achievements play a short animation (see AchievementFlourish), so they get longer.
+        let seconds = next.achievement != nil ? AchievementFlourish.duration : 1.8
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
             guard let self, self.banner?.id == next.id else { return }
             self.showNextBanner()
@@ -359,6 +361,9 @@ struct Banner: Equatable {
     let id: Int
     let title: String
     let detail: String?
+    /// Set for achievements, which get their own animation instead of the plain banner.
+    var achievement: Achievement? = nil
+    var points: Int = 0
 }
 
 /// One achievement as it happened: what, for how much, and on which pipe.

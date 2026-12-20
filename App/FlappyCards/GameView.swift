@@ -28,7 +28,7 @@ struct GameView: View {
                     HUDView(model: model, onMenu: onMenu)
                         .padding(.horizontal, 12)
                         .padding(.top, 4)
-                    if let banner = model.banner {
+                    if let banner = model.banner, banner.achievement == nil {
                         VStack(spacing: 2) {
                             Text(banner.title)
                                 .font(.system(.headline, design: .rounded).weight(.heavy))
@@ -67,6 +67,13 @@ struct GameView: View {
             }
         }
         .coordinateSpace(name: "table")
+        .overlay {
+            // Achievements get the whole screen so they can fall, fly, and drop pieces.
+            if let banner = model.banner, let achievement = banner.achievement {
+                AchievementFlourish(achievement: achievement, points: banner.points, detail: banner.detail)
+                    .id(banner.id)
+            }
+        }
         .overlay {
             if model.showResults {
                 ResultsView(model: model, onRestart: onRestart, onMenu: onMenu, onPlayLevel: onPlayLevel)
