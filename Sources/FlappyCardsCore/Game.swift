@@ -42,6 +42,10 @@ public enum GameEvent: Hashable, Sendable {
     case reshuffled(cardCount: Int)
     /// The hand was emptied without ending the game: bonus, and a fresh hand dealt.
     case cleanHands(bonus: Int, newHand: [Card])
+    /// The hand reached the limit with no legal play: it was discarded and a new one dealt.
+    case handBurst(discarded: [Card], newHand: [Card])
+    /// The hand is at the limit, but a legal play exists.
+    case handFull
     case played(Play)
     case pipeCleared(distance: Int, points: Int)
     case achievementUnlocked(Achievement, points: Int)
@@ -95,6 +99,7 @@ public struct Game: Hashable, Codable, Sendable {
     public init(config: GameConfig = .standard(), seed: UInt64? = nil) {
         precondition(config.pipeDeck.count >= 2, "The pipe deck needs at least 2 cards")
         precondition(config.handSize >= 1, "The hand size must be at least 1")
+        precondition(config.maxHandSize.map { $0 > config.handSize } ?? true, "The hand limit must be above the hand size")
         self.config = config
         self.rng = seed.map(SeededGenerator.init(seed:)) ?? SeededGenerator()
 
@@ -156,6 +161,9 @@ public struct Game: Hashable, Codable, Sendable {
     /// True if a draw would give a card (possibly after reshuffling the discard).
     public var canDraw: Bool { !flapDeck.isEmpty || !discard.isEmpty }
 
+    /// True when the hand is at (or over) the limit.
+    public var isHandFull: Bool { config.maxHandSize.map { hand.count >= $0 } ?? false }
+
     /// Every legal play for the current distance with the current hand.
     public var legalPlays: [Play] {
         guard let distance else { return [] }
@@ -180,6 +188,7 @@ public struct Game: Hashable, Codable, Sendable {
         timeLimit = config.timer?.limit(pipesCleared: pipesCleared)
         timeRemaining = timeLimit
         var events: [GameEvent] = [.turnStarted(distance: distance, timeLimit: timeLimit)]
+        checkHandLimit(&events)
         checkStuck(&events)
         return events
     }
@@ -202,10 +211,13 @@ public struct Game: Hashable, Codable, Sendable {
 
     /// Draws one flap card into the hand. Allowed any time during a turn, even
     /// with a legal play in hand. If the flap deck is empty, the discard is
-    /// shuffled to form a new one first.
+    /// shuffled to form a new one first. Reaching the hand limit with no legal
+    /// play bursts the hand (see `GameEvent.handBurst`); at the limit with a
+    /// legal play, drawing is refused with `GameError.handFull`.
     @discardableResult
     public mutating func draw() throws -> [GameEvent] {
         guard phase == .awaitingPlay else { throw GameError.notAwaitingPlay }
+        guard !isHandFull else { throw GameError.handFull }
         var events: [GameEvent] = []
         guard let card = takeFromFlapDeck(into: &events) else { throw GameError.nothingToDraw }
         hand.append(card)
@@ -213,6 +225,7 @@ public struct Game: Hashable, Codable, Sendable {
         stats.drawsThisTurn += 1
         stats.maxDrawsInTurn = max(stats.maxDrawsInTurn, stats.drawsThisTurn)
         events.append(.drew(card))
+        checkHandLimit(&events)
         checkStuck(&events)
         return events
     }
@@ -280,13 +293,8 @@ public struct Game: Hashable, Codable, Sendable {
             let bonus = config.scoring.cleanHandsBonus
             score.cleanHandsPoints += bonus
             stats.cleanHands += 1
-            var dealt: [Card] = []
-            for _ in 0..<config.handSize {
-                guard let card = takeFromFlapDeck(into: &events) else { break }
-                dealt.append(card)
-            }
-            hand = dealt
-            events.append(.cleanHands(bonus: bonus, newHand: dealt))
+            dealNewHand(into: &events)
+            events.append(.cleanHands(bonus: bonus, newHand: hand))
         }
         if pipeDeck.isEmpty {
             win(.courseCleared, into: &events)
@@ -318,6 +326,31 @@ public struct Game: Hashable, Codable, Sendable {
             events.append(.reshuffled(cardCount: flapDeck.count))
         }
         return flapDeck.removeLast()
+    }
+
+    /// Replaces the hand with `handSize` cards from the flap deck.
+    private mutating func dealNewHand(into events: inout [GameEvent]) {
+        hand = []
+        for _ in 0..<config.handSize {
+            guard let card = takeFromFlapDeck(into: &events) else { break }
+            hand.append(card)
+        }
+    }
+
+    /// At the hand limit: with a legal play, says so; without one, the hand goes
+    /// to the discard and a new one is dealt. The turn and its clock carry on,
+    /// and the new cards don't count as draws.
+    private mutating func checkHandLimit(_ events: inout [GameEvent]) {
+        guard phase == .awaitingPlay, isHandFull else { return }
+        guard !hasLegalPlay else {
+            events.append(.handFull)
+            return
+        }
+        let burst = hand
+        discard += burst
+        stats.handBursts += 1
+        dealNewHand(into: &events)
+        events.append(.handBurst(discarded: burst, newHand: hand))
     }
 
     private func earnedAchievements(play: Play, distance: Int) -> [Achievement] {

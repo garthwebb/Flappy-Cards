@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SwiftUI
 import FlappyCardsCore
 
 /// Owns one game and everything the screen needs around it: the cards in the
@@ -44,12 +45,18 @@ final class GameModel {
     private(set) var dragLocation: CGPoint = .zero
     @ObservationIgnored var playAreaFrame: CGRect = .zero
     @ObservationIgnored var playAreaCardFrames: [Int: CGRect] = [:]
+    @ObservationIgnored var handFrame: CGRect = .zero
 
     // Feedback triggers (counters, so views can react to every change).
     private(set) var shakeCount = 0
     private(set) var flapCount = 0
     private(set) var crashCount = 0
     private(set) var drawCount = 0
+    private(set) var burstCount = 0
+
+    /// Set while a full hand with no play flies off the screen. The clock waits
+    /// and the new hand stays hidden until it's done.
+    private(set) var burst: HandBurst?
 
     /// A short message such as an achievement, shown briefly over the scene.
     /// Messages that arrive together queue up so each one gets its turn.
@@ -92,10 +99,15 @@ final class GameModel {
 
     /// Hand cards not currently in the play area, smallest first.
     var handCards: [Card] {
+        guard burst == nil else { return [] }
         let inPlay = Set(playAreaCards.map(\.id))
         return table.hand
             .filter { !inPlay.contains($0.id) }
-            .sorted { (sortKey($0), $0.id) < (sortKey($1), $1.id) }
+            .sorted(by: handOrder)
+    }
+
+    private func handOrder(_ a: Card, _ b: Card) -> Bool {
+        (sortKey(a), a.id) < (sortKey(b), b.id)
     }
 
     /// Wilds sort to the right end of the hand.
@@ -118,7 +130,7 @@ final class GameModel {
         }
     }
 
-    var isPlaying: Bool { table.phase == .awaitingPlay }
+    var isPlaying: Bool { table.phase == .awaitingPlay && burst == nil }
 
     /// The pass button shows on a zero distance.
     var canPass: Bool { isPlaying && table.distance == 0 }
@@ -127,7 +139,7 @@ final class GameModel {
 
     /// Runs the turn clock. Called every frame by the flight scene.
     func tick(_ dt: Double) {
-        guard game.phase == .awaitingPlay else { return }
+        guard game.phase == .awaitingPlay, burst == nil else { return }
         let events = game.advanceTime(by: dt)
         updateClock()
         if !events.isEmpty { handle(events) }
@@ -169,18 +181,19 @@ final class GameModel {
     // MARK: - Player actions
 
     func draw() {
-        guard game.phase == .awaitingPlay else { return }
+        guard game.phase == .awaitingPlay, burst == nil else { return }
         do {
             let events = try game.draw()
             drawCount += 1
             handle(events)
         } catch {
             shakeCount += 1
+            if error as? GameError == .handFull { showHandFull() }
         }
     }
 
     func pass() {
-        guard game.phase == .awaitingPlay else { return }
+        guard game.phase == .awaitingPlay, burst == nil else { return }
         if let events = try? game.apply(.pass) {
             returnAllToHand()
             handle(events)
@@ -189,7 +202,7 @@ final class GameModel {
 
     /// Tap a hand card: drop it into the play area, apart from any cards there.
     func tapHandCard(_ card: Card) {
-        guard !game.phase.isOver, playAreaCards.count < maxCards else { return }
+        guard canMove(card), playAreaCards.count < maxCards else { return }
         playArea.append([card])
         evaluatePlayArea()
     }
@@ -199,6 +212,12 @@ final class GameModel {
     func tapPlayAreaCard(_ card: Card) {
         guard !game.phase.isOver else { return }
         remove(card)
+    }
+
+    /// Cards can move until the game ends, but not once they have burst: a drag
+    /// may still be going when its card leaves the hand.
+    private func canMove(_ card: Card) -> Bool {
+        !game.phase.isOver && burst == nil && game.hand.contains(card)
     }
 
     func returnAllToHand() {
@@ -212,7 +231,7 @@ final class GameModel {
     }
 
     func dragChanged(_ card: Card, to location: CGPoint) {
-        guard !game.phase.isOver else { return }
+        guard canMove(card) else { return }
         dragging = card
         dragLocation = location
     }
@@ -222,7 +241,7 @@ final class GameModel {
     /// (add), outside returns it to the hand.
     func dragEnded(_ card: Card, at location: CGPoint) {
         dragging = nil
-        guard !game.phase.isOver else { return }
+        guard canMove(card) else { return }
         let inArea = playAreaFrame.insetBy(dx: -12, dy: -24).contains(location)
         let before = playArea
         remove(card)
@@ -304,6 +323,10 @@ final class GameModel {
                 showBanner("Reshuffled \(count) cards")
             case .cleanHands(let bonus, _):
                 showBanner("Clean Hands! +\(bonus) \u{00B7} New hand")
+            case .handFull:
+                showHandFull()
+            case .handBurst(let discarded, _):
+                startBurst(discarded)
             case .drew, .played:
                 break
             }
@@ -331,6 +354,38 @@ final class GameModel {
                 if wildA != wildB { return !wildA }
                 return a.cards.count < b.cards.count
             }
+    }
+
+    /// Throws the old hand off the screen, then shows the new one.
+    private func startBurst(_ cards: [Card]) {
+        dragging = nil
+        let frame = handFrame
+        let inPlay = Set(playAreaCards.map(\.id))
+        let inHand = cards.filter { !inPlay.contains($0.id) }.sorted(by: handOrder)
+        let step = CardMetrics.size.width + HandView.spacing(count: inHand.count, width: frame.width)
+        burstCount += 1
+        let burst = HandBurst(id: burstCount, cards: inHand + playAreaCards, width: frame.midX * 2) { card in
+            guard let index = inHand.firstIndex(of: card) else {
+                let placed = playAreaCardFrames[card.id] ?? playAreaFrame
+                return CGPoint(x: placed.midX, y: placed.midY)
+            }
+            return CGPoint(x: frame.midX + step * (CGFloat(index) - CGFloat(inHand.count - 1) / 2), y: frame.midY)
+        }
+        returnAllToHand()
+        self.burst = burst
+        DispatchQueue.main.asyncAfter(deadline: .now() + HandBurst.duration) { [weak self] in
+            withAnimation(.spring(duration: 0.35)) { self?.burst = nil }
+        }
+    }
+
+    /// Tells the player a full hand still has a play in it. It matters right now,
+    /// so it goes ahead of queued messages and replaces a plain one that is up.
+    private func showHandFull() {
+        let title = "Max cards - play exists!"
+        guard banner?.title != title, !bannerQueue.contains(where: { $0.title == title }) else { return }
+        bannerCount += 1
+        bannerQueue.insert(Banner(id: bannerCount, title: title, detail: nil), at: 0)
+        if banner?.achievement == nil { showNextBanner() }
     }
 
     /// Queues a banner. Each one stays up long enough to read, then the next shows.

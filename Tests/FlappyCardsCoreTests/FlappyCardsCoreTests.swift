@@ -631,3 +631,117 @@ final class LevelTests: XCTestCase {
         XCTAssertEqual(clean.phase, .won(.cleanHands))
     }
 }
+
+final class HandLimitTests: XCTestCase {
+    /// Size-only rules, two cards a play, small limits so the cases stay readable.
+    private func limited(_ max: Int?, deal: Int = 2) -> GameConfig {
+        GameConfig(handSize: deal, maxHandSize: max, timer: nil, maxCardsPerPlay: 2)
+    }
+
+    func testDefaultLimits() {
+        XCTAssertEqual(GameConfig().maxHandSize, 12)
+        for level in Level.allCases { XCTAssertEqual(level.config.maxHandSize, 12) }
+        XCTAssertNil(GameConfig.v0().maxHandSize)
+    }
+
+    func testFullHandWithNoPlayBurstsAndDealsAgain() throws {
+        // Needs 9; nothing in 1, 1, 1 makes it.
+        let (start, hand) = makeGame(current: 1, target: 10, hand: [1, 1], flapDeck: [4, 5, 6, 1], config: limited(3))
+        var game = start
+        let events = try game.draw()
+        guard case .drew(let drawn) = events.first else { return XCTFail("Expected a draw first") }
+        XCTAssertEqual(events, [.drew(drawn), .handBurst(discarded: hand + [drawn], newHand: game.hand)])
+        XCTAssertEqual(game.hand.map(\.value), [6, 5], "Deals the starting number of cards from the deck")
+        XCTAssertEqual(game.discard, hand + [drawn])
+        XCTAssertEqual(game.phase, .awaitingPlay, "The turn goes on")
+        XCTAssertEqual(game.stats.handBursts, 1)
+        XCTAssertEqual(game.stats.totalDraws, 1, "The new hand doesn't count as draws")
+    }
+
+    func testFullHandWithAPlayIsKeptAndRefusesDraws() throws {
+        // Needs 9; the third card makes 1 + 8.
+        let (start, hand) = makeGame(current: 1, target: 10, upcoming: [5], hand: [1, 1], flapDeck: [4, 5, 8], config: limited(3))
+        var game = start
+        let events = try game.draw()
+        XCTAssertEqual(events.last, .handFull)
+        XCTAssertEqual(game.hand.count, 3)
+        let full = game
+        XCTAssertThrowsError(try game.draw()) { XCTAssertEqual($0 as? GameError, .handFull) }
+        XCTAssertEqual(game, full, "A refused draw changes nothing")
+        try game.apply(.sum(hand[0], game.hand[2]))
+        game.startTurn()
+        XCTAssertNoThrow(try game.draw(), "Playing cards makes room again")
+    }
+
+    func testBurstReshufflesWhenTheDeckIsShort() throws {
+        let (start, _) = makeGame(current: 1, target: 10, hand: [1, 1], flapDeck: [1], config: limited(3))
+        var game = start
+        let events = try game.draw()
+        XCTAssertTrue(events.contains(.reshuffled(cardCount: 3)))
+        XCTAssertEqual(game.hand.count, 2)
+        XCTAssertEqual(game.flapDeck.count, 1)
+        XCTAssertEqual(game.phase, .awaitingPlay)
+    }
+
+    func testFullHandCarriedOverByAPassBurstsAtTurnStart() throws {
+        // Fill up on a zero distance (pass is a play), pass, then face a 9 with 1, 1, 1.
+        let (start, _) = makeGame(current: 1, target: 1, upcoming: [10], hand: [1, 1], flapDeck: [6, 7, 1], config: limited(3))
+        var game = start
+        XCTAssertEqual(try game.draw().last, .handFull)
+        try game.apply(.pass)
+        let events = game.startTurn()
+        guard case .handBurst(_, let newHand) = events.last else { return XCTFail("Expected a burst") }
+        XCTAssertEqual(newHand.count, 2)
+        XCTAssertEqual(game.phase, .awaitingPlay)
+    }
+
+    func testBurstKeepsTheClock() throws {
+        var config = limited(3)
+        config.timer = TimerConfig(start: 10, step: 0, floor: 1)
+        let (start, _) = makeGame(current: 1, target: 10, hand: [1, 1], flapDeck: [4, 5, 1], config: config)
+        var game = start
+        game.advanceTime(by: 4)
+        try game.draw()
+        XCTAssertEqual(game.stats.handBursts, 1)
+        XCTAssertEqual(game.timeRemaining!, 6, accuracy: 1e-9)
+    }
+
+    func testNoLimit() throws {
+        let (start, _) = makeGame(current: 1, target: 10, hand: [1, 1], flapDeck: Array(repeating: 1, count: 20), config: limited(nil))
+        var game = start
+        for _ in 0..<19 { try game.draw() }
+        XCTAssertEqual(game.hand.count, 21)
+        XCTAssertEqual(game.stats.handBursts, 0)
+    }
+
+    /// Whole games on every level, with a tight limit so bursts are common: the
+    /// hand never passes the limit and no card is lost or duplicated.
+    func testFullGamesRespectTheLimit() throws {
+        var bursts = 0
+        for level in Level.allCases {
+            var config = level.config
+            config.timer = nil
+            config.maxHandSize = 8
+            for seed in 0..<100 {
+                var game = Game(config: config, seed: UInt64(seed))
+                let total = game.hand.count + game.flapDeck.count
+                var steps = 0
+                while !game.phase.isOver, steps < 10_000 {
+                    steps += 1
+                    if game.phase == .revealing {
+                        game.startTurn()
+                    } else if let play = game.legalPlays.first {
+                        try game.apply(play)
+                    } else {
+                        try game.draw()
+                    }
+                    XCTAssertLessThanOrEqual(game.hand.count, 8)
+                    XCTAssertEqual(Set((game.hand + game.flapDeck + game.discard).map(\.id)).count, total)
+                }
+                XCTAssertTrue(game.phase.isOver, "\(level) seed \(seed) did not finish")
+                bursts += game.stats.handBursts
+            }
+        }
+        XCTAssertGreaterThan(bursts, 0)
+    }
+}

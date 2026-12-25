@@ -54,6 +54,8 @@ public struct GameStats: Hashable, Codable, Sendable {
     public internal(set) var rejectedPlays = 0
     /// Times the hand was emptied and dealt again.
     public internal(set) var cleanHands = 0
+    /// Times a full hand with no play was thrown away and dealt again.
+    public internal(set) var handBursts = 0
     /// Wild cards played.
     public internal(set) var wildsPlayed = 0
 

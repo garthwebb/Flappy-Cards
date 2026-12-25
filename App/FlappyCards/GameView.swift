@@ -66,6 +66,13 @@ struct GameView: View {
                     .allowsHitTesting(false)
             }
         }
+        .overlay {
+            if let burst = model.burst {
+                HandBurstView(burst: burst)
+                    .id(burst.id)
+                    .transition(.identity)
+            }
+        }
         .coordinateSpace(name: "table")
         .overlay {
             // Achievements get the whole screen so they can fall, fly, and drop pieces.
@@ -83,6 +90,7 @@ struct GameView: View {
         .animation(.easeOut(duration: 0.25), value: model.showResults)
         .sensoryFeedback(.impact(weight: .medium), trigger: model.flapCount)
         .sensoryFeedback(.error, trigger: model.crashCount)
+        .sensoryFeedback(.impact(weight: .heavy), trigger: model.burstCount)
         .sensoryFeedback(.warning, trigger: model.shakeCount)
         .sensoryFeedback(.selection, trigger: model.drawCount)
     }
@@ -389,14 +397,16 @@ struct PlayAreaView: View {
 struct HandView: View {
     let model: GameModel
 
+    /// Gap between hand cards; negative when they have to overlap to fit.
+    static func spacing(count: Int, width: CGFloat) -> CGFloat {
+        guard count > 1 else { return 0 }
+        return min(6, (width - CardMetrics.size.width) / CGFloat(count - 1) - CardMetrics.size.width)
+    }
+
     var body: some View {
         GeometryReader { geo in
             let cards = model.handCards
-            let width = CardMetrics.size.width
-            let spacing: CGFloat = cards.count > 1
-                ? min(6, (geo.size.width - width) / CGFloat(cards.count - 1) - width)
-                : 0
-            HStack(spacing: spacing) {
+            HStack(spacing: Self.spacing(count: cards.count, width: geo.size.width)) {
                 ForEach(cards, id: \.id) { card in
                     let missed = model.missedCardIDs.contains(card.id)
                     CardView(card: card)
@@ -423,8 +433,17 @@ struct HandView: View {
             .frame(width: geo.size.width, height: geo.size.height)
             .animation(.spring(duration: 0.3), value: cards.map(\.id))
             .animation(.spring(response: 0.35, dampingFraction: 0.55), value: model.missedCardIDs)
+            // A burst swaps in a fresh row, so the old cards vanish here at once
+            // (HandBurstView flies them off) instead of sliding down.
+            .id(model.burstCount)
+            .transition(.identity)
         }
         .frame(height: CardMetrics.size.height + 8)
+        .onGeometryChange(for: CGRect.self) { proxy in
+            proxy.frame(in: .named("table"))
+        } action: { frame in
+            model.handFrame = frame
+        }
         .overlay(alignment: .top) {
             if let missed = model.missedPlay {
                 Text("You had it: \(missed.displayText)")
@@ -439,10 +458,18 @@ struct HandView: View {
         }
         .animation(.spring(duration: 0.3), value: model.missedPlay)
         .overlay(alignment: .topTrailing) {
-            Text("\(model.table.hand.count) in hand")
+            Text(handCount)
                 .font(.system(size: 10, weight: .bold, design: .rounded))
                 .foregroundStyle(.white.opacity(0.7))
                 .offset(y: -14)
         }
+    }
+
+    /// "7 of 12 in hand", or just the count when there is no limit.
+    private var handCount: String {
+        let game = model.table
+        let count = model.burst == nil ? game.hand.count : 0
+        guard let limit = game.config.maxHandSize else { return "\(count) in hand" }
+        return "\(count) of \(limit) in hand"
     }
 }

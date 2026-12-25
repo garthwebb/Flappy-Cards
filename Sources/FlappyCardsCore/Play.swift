@@ -88,6 +88,8 @@ public enum GameError: Error, Hashable, Sendable {
     case wildMustBePlayedAlone
     /// `.wild` was given a card that is not a wild.
     case notAWild
+    /// The hand is at `GameConfig.maxHandSize` and already holds a legal play.
+    case handFull
     /// The flap deck and discard are both empty.
     case nothingToDraw
 }

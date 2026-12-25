@@ -9,6 +9,10 @@ public struct GameConfig: Hashable, Codable, Sendable {
     public var flapDeck: DeckComposition
     /// Cards dealt at the start. Default 7.
     public var handSize: Int
+    /// Most cards the hand can hold. Default 12. [tune] Reaching it with no
+    /// legal play discards the hand and deals `handSize` new cards; with a legal
+    /// play, drawing is refused until cards are played. `nil` means no limit.
+    public var maxHandSize: Int?
     /// Turn timer. `nil` means untimed (useful for simulations and tests).
     public var timer: TimerConfig?
     /// Point values.
@@ -34,6 +38,7 @@ public struct GameConfig: Hashable, Codable, Sendable {
         pipeDeck: DeckComposition = .uniform(maxValue: 10, copies: 2),
         flapDeck: DeckComposition = .uniform(maxValue: 15, copies: 4),
         handSize: Int = 7,
+        maxHandSize: Int? = 12,
         timer: TimerConfig? = Difficulty.normal.timer,
         scoring: ScoringConfig = ScoringConfig(),
         achievements: AchievementConfig = AchievementConfig(),
@@ -46,6 +51,7 @@ public struct GameConfig: Hashable, Codable, Sendable {
         self.pipeDeck = pipeDeck
         self.flapDeck = flapDeck
         self.handSize = handSize
+        self.maxHandSize = maxHandSize
         self.timer = timer
         self.scoring = scoring
         self.achievements = achievements
@@ -56,9 +62,10 @@ public struct GameConfig: Hashable, Codable, Sendable {
         self.cleanHandsWin = cleanHandsWin
     }
 
-    /// The rules as first written (v0): signed distances, no wild cards, two cards at most.
+    /// The rules as first written (v0): signed distances, no wild cards, two cards at most, no hand limit.
     public static func v0(timer: TimerConfig? = nil) -> GameConfig {
         GameConfig(
+            maxHandSize: nil,
             timer: timer,
             scoring: ScoringConfig(cleanHandsBonus: 2_000),
             distanceRule: .signed,

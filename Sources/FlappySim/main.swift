@@ -19,6 +19,7 @@ struct Result {
     var pipes = 0
     var handsEmptied = 0
     var cleanHands = 0, courseCleared = 0, wildsPlayed = 0
+    var handBursts = 0
     var drawsPerTurn: [Int] = []
     var turnIndexDraws: [(Int, Int)] = []  // (pipes cleared before the turn, draws)
     var gameStarts: [Int] = []  // index into turnIndexDraws where each game starts
@@ -67,6 +68,7 @@ func simulate(_ config: GameConfig) throws -> Result {
         }
         result.wildsPlayed += game.stats.wildsPlayed
         result.pipes += game.pipesCleared
+        result.handBursts += game.stats.handBursts
         result.handsEmptied += game.stats.cleanHands
     }
     return result
@@ -138,4 +140,18 @@ for limit in [4, 6, 8, 10, 12, 15] {
     config.cleanHandsWin = .withinDraws(limit)
     let r = try simulate(config)
     print("- \(limit) draws: \(pct(r.cleanHands, games)) (pipes/game \(String(format: "%.1f", Double(r.pipes) / Double(games))))")
+}
+
+print("")
+print("Hand limit: times per game a full hand with no play is thrown away, by limit")
+print("| Limit | Level 1 | Level 2 | Level 3 |")
+print("|---|---|---|---|")
+for limit in [8, 9, 10, 11, 12, 14] {
+    let rates = try Level.allCases.map { level in
+        var config = level.config
+        config.timer = nil
+        config.maxHandSize = limit
+        return String(format: "%.3f", Double(try simulate(config).handBursts) / Double(games))
+    }
+    print("| \(limit) | \(rates.joined(separator: " | ")) |")
 }
