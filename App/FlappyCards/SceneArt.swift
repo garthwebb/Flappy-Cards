@@ -106,14 +106,16 @@ final class BirdNode: SKNode {
     }
 }
 
-/// A pipe pair with a gap, stamped with card suits and the pipe card's value.
+/// A pipe pair with a gap, stamped with card suits, with its pipe card dealt onto it.
 final class PipeNode: SKNode {
     let value: Int
+    private let card: PipeCardNode
     private let width: CGFloat = 52
     private let lipHeight: CGFloat = 14
 
     init(value: Int, gapY: CGFloat, gapHalf: CGFloat, groundHeight: CGFloat, sceneHeight: CGFloat) {
         self.value = value
+        self.card = PipeCardNode(value: value)
         super.init()
 
         let lowerTop = gapY - gapHalf
@@ -127,24 +129,34 @@ final class PipeNode: SKNode {
         addSegment(from: upperBottom + lipHeight, to: sceneHeight + 20, suit: suits[(value + 2) % 4])
         addLip(y: upperBottom)
 
-        // Value badge on whichever pipe has more room.
-        let badge = SKShapeNode(rectOf: CGSize(width: 24, height: 30), cornerRadius: 4)
-        badge.fillColor = .white
-        badge.strokeColor = Palette.ink
-        badge.lineWidth = 1.5
-        let label = SKLabelNode(text: "\(value)")
-        label.fontName = "AvenirNext-Heavy"
-        label.fontSize = 17
-        label.fontColor = Palette.ink
-        label.verticalAlignmentMode = .center
-        badge.addChild(label)
+        // The pipe card itself is dealt onto whichever pipe has more room,
+        // right next to the gap, so the numbers sit where the eyes already are.
         let lowerRoom = lowerTop - lipHeight - groundHeight
         let upperRoom = sceneHeight - upperBottom - lipHeight
-        badge.position = lowerRoom >= upperRoom
-            ? CGPoint(x: 0, y: lowerTop - lipHeight - 22)
-            : CGPoint(x: 0, y: upperBottom + lipHeight + 22)
-        badge.zPosition = 2
-        addChild(badge)
+        let cardHalfHeight = PipeCardNode.size.height / 2
+        card.position = lowerRoom >= upperRoom
+            ? CGPoint(x: 0, y: lowerTop - lipHeight - cardHalfHeight - 6)
+            : CGPoint(x: 0, y: upperBottom + lipHeight + cardHalfHeight + 6)
+        card.zPosition = 2
+        addChild(card)
+    }
+
+    /// Animates the pipe card being dealt onto the pipe: it flies in from the
+    /// top right, spinning, and lands with a little bounce.
+    func dealCard(delay: TimeInterval = 0) {
+        let home = card.position
+        card.position = CGPoint(x: home.x + 90, y: home.y + 140)
+        card.zRotation = 0.9
+        card.setScale(0.4)
+        card.alpha = 0
+        let fly = SKAction.group([
+            .move(to: home, duration: 0.32),
+            .rotate(toAngle: 0, duration: 0.32),
+            .scale(to: 1.12, duration: 0.32),
+            .fadeIn(withDuration: 0.12),
+        ])
+        fly.timingMode = .easeOut
+        card.run(.sequence([.wait(forDuration: delay), fly, .scale(to: 1, duration: 0.12)]))
     }
 
     required init?(coder aDecoder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -184,6 +196,42 @@ final class PipeNode: SKNode {
         lip.zPosition = 1
         addChild(lip)
     }
+}
+
+/// A pipe card as it sits on a pipe: big, white, and easy to read at a glance.
+/// Matches the pale green pipe cards on the table.
+final class PipeCardNode: SKNode {
+    static let size = CGSize(width: 46, height: 64)
+
+    init(value: Int) {
+        super.init()
+        let size = PipeCardNode.size
+        let face = SKShapeNode(rectOf: size, cornerRadius: 6)
+        face.fillColor = SKColor(red: 0.95, green: 1.0, blue: 0.95, alpha: 1)
+        face.strokeColor = Palette.ink
+        face.lineWidth = 2
+        addChild(face)
+
+        let ink = SKColor(red: 0.1, green: 0.35, blue: 0.2, alpha: 1)
+        let big = SKLabelNode(text: "\(value)")
+        big.fontName = "AvenirNext-Heavy"
+        big.fontSize = value >= 10 ? 30 : 34
+        big.fontColor = ink
+        big.verticalAlignmentMode = .center
+        big.position = CGPoint(x: 2, y: -3)
+        addChild(big)
+
+        let corner = SKLabelNode(text: "\(value)")
+        corner.fontName = "AvenirNext-Heavy"
+        corner.fontSize = 11
+        corner.fontColor = ink
+        corner.horizontalAlignmentMode = .left
+        corner.verticalAlignmentMode = .top
+        corner.position = CGPoint(x: -size.width / 2 + 4, y: size.height / 2 - 3)
+        addChild(corner)
+    }
+
+    required init?(coder aDecoder: NSCoder) { fatalError("init(coder:) is not used") }
 }
 
 /// Scrolling sandy ground with a grass edge.

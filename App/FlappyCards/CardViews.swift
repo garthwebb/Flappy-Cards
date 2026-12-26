@@ -27,6 +27,15 @@ struct CardView: View {
     }
 
     var body: some View {
+        if card.isWild {
+            WildCardView(size: size)
+        } else {
+            face
+        }
+    }
+
+    @ViewBuilder
+    private var face: some View {
         let scale = size.width / CardMetrics.size.width
         let ink: Color = kind == .pipe ? Color(red: 0.1, green: 0.35, blue: 0.2) : suit.color
         ZStack {
@@ -51,6 +60,44 @@ struct CardView: View {
                 .font(.system(size: 30 * scale, weight: .black, design: .rounded))
                 .foregroundStyle(ink)
                 .offset(x: 4 * scale, y: 6 * scale)
+        }
+        .frame(width: size.width, height: size.height)
+        .shadow(color: .black.opacity(0.25), radius: 2, x: 0, y: 1)
+    }
+}
+
+/// A wild flap card: clears any pipe when played on its own.
+struct WildCardView: View {
+    var size: CGSize = CardMetrics.size
+
+    var body: some View {
+        let scale = size.width / CardMetrics.size.width
+        ZStack {
+            RoundedRectangle(cornerRadius: 7 * scale)
+                .fill(
+                    LinearGradient(
+                        colors: [
+                            Color(red: 1.0, green: 0.85, blue: 0.3),
+                            Color(red: 1.0, green: 0.55, blue: 0.2),
+                            Color(red: 0.85, green: 0.3, blue: 0.55),
+                        ],
+                        startPoint: .topLeading, endPoint: .bottomTrailing
+                    )
+                )
+            RoundedRectangle(cornerRadius: 7 * scale)
+                .strokeBorder(Color.black.opacity(0.35), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 5 * scale)
+                .strokeBorder(.white.opacity(0.8), lineWidth: 1.5)
+                .padding(3 * scale)
+            VStack(spacing: 0) {
+                Image(systemName: "star.fill")
+                    .font(.system(size: 26 * scale, weight: .black))
+                Text("WILD")
+                    .font(.system(size: 12 * scale, weight: .black, design: .rounded))
+                    .tracking(0.5)
+            }
+            .foregroundStyle(.white)
+            .shadow(color: .black.opacity(0.35), radius: 0, x: 1, y: 1)
         }
         .frame(width: size.width, height: size.height)
         .shadow(color: .black.opacity(0.25), radius: 2, x: 0, y: 1)
