@@ -177,6 +177,7 @@ final class GameModel {
     /// a play in hand, hold the results a moment so the highlighted cards show.
     func finishGame() {
         guard !showResults else { return }
+        turboFraction = 0
         recordUnlock()
         guard missedPlay != nil else {
             showResults = true

@@ -65,7 +65,7 @@ Familiar tropes we keep on purpose:
 - **Auto resolve:** as soon as the cards in the play area equal the distance, the play resolves. No confirm button.
 - **Wrong play:** if three cards are down and don't match, they shake and stay in place, and the player can drag one back. With one or two cards down nothing happens, since a third card may finish the play. Only time is lost.
 - **Pipes left:** a big badge in the top right. From 3 pipes left it turns yellow, pulses, and shakes as each pipe is cleared.
-- **Three-card play:** "+5s" pops off the timer bar, and the Turbo meter appears in the top left with its new charge. It shrinks with the clock and disappears when empty.
+- **Three-card play:** "+5s" pops off the timer bar, and the Turbo meter appears just under the clock, left of the piles, with its new charge (not over the sky, where it would hide pipe cards). It shrinks with the clock and disappears when empty.
 - **Missed play:** if the timer runs out while the hand held a legal play, the simplest one pops up out of the hand, highlighted, before the results card.
 - **Draw:** tap the flap deck. One card per tap.
 - **Pass:** on a zero distance, a Pass button appears next to the play area.

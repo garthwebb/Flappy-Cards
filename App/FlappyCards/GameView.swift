@@ -53,9 +53,12 @@ struct GameView: View {
 
                 // The clock sits on the seam between the sky and the felt.
                 TimerBar(fraction: model.timeFraction, secondsLeft: model.secondsLeft)
-                    .overlay {
+                    // Off to the side: Turbo's title uses the middle of the ground strip.
+                    .overlay(alignment: .trailing) {
                         if let bonus = model.timeBonus {
-                            TimeBonusPop(seconds: bonus.seconds).id(bonus.id)
+                            TimeBonusPop(seconds: bonus.seconds)
+                                .id(bonus.id)
+                                .padding(.trailing, 16)
                         }
                     }
                     .zIndex(1)
@@ -108,50 +111,45 @@ extension Color {
     static let feltDark = Color(red: 0.08, green: 0.30, blue: 0.21)
 }
 
-/// Score, pipes left, and the Turbo meter while it has any charge.
+/// Score and pipes left. Everything stays clear of the pipe cards, which sit
+/// high on the scene for some values.
 struct HUDView: View {
     let model: GameModel
     let onMenu: () -> Void
 
     var body: some View {
-        VStack(spacing: 6) {
-            HStack {
-                Button(action: onMenu) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 14, weight: .bold))
-                        .padding(8)
-                        .background(.black.opacity(0.25), in: Circle())
-                }
-                .foregroundStyle(.white)
-                Spacer()
+        HStack(alignment: .top) {
+            Button(action: onMenu) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 14, weight: .bold))
+                    .padding(8)
+                    .background(.black.opacity(0.25), in: Circle())
+            }
+            .foregroundStyle(.white)
+            Spacer()
+            VStack(spacing: 2) {
                 Text("\(model.table.score.total)")
                     .font(.system(size: 34, weight: .black, design: .rounded))
                     .foregroundStyle(.white)
                     .shadow(color: .black, radius: 0, x: 2, y: 2)
                     .contentTransition(.numericText())
                     .animation(.default, value: model.table.score.total)
-                Spacer()
-                PipesLeftBadge(remaining: model.table.pipesRemaining)
+                if let limit = model.drawLimit { drawsLabel(limit) }
             }
-            HStack {
-                if model.turboFraction > 0 {
-                    TurboMeter(fraction: model.turboFraction)
-                        .transition(.scale(scale: 0.5, anchor: .leading).combined(with: .opacity))
-                }
-                Spacer()
-                if let limit = model.drawLimit {
-                    let drawn = model.table.stats.totalDraws
-                    Text("Draws \(drawn) of \(limit)")
-                        .font(.system(size: 12, weight: .heavy, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(drawn > limit ? Color.red.opacity(0.85) : Color.black.opacity(0.3), in: Capsule())
-                }
-            }
-            .animation(.spring(duration: 0.3), value: model.turboFraction > 0)
+            Spacer()
+            PipesLeftBadge(remaining: model.table.pipesRemaining)
         }
+    }
+
+    private func drawsLabel(_ limit: Int) -> some View {
+        let drawn = model.table.stats.totalDraws
+        return Text("Draws \(drawn) of \(limit)")
+            .font(.system(size: 12, weight: .heavy, design: .rounded))
+            .monospacedDigit()
+            .foregroundStyle(.white)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(drawn > limit ? Color.red.opacity(0.85) : Color.black.opacity(0.3), in: Capsule())
     }
 }
 
@@ -161,7 +159,7 @@ struct TurboMeter: View {
     let fraction: Double
 
     private var full: Bool { fraction >= 1 }
-    private static let width: CGFloat = 96
+    private static let width: CGFloat = 80
 
     var body: some View {
         HStack(spacing: 4) {
@@ -316,10 +314,18 @@ struct PilesRow: View {
     var body: some View {
         let game = model.table
         HStack(alignment: .bottom, spacing: 10) {
-            Text("Up to \(model.maxCards) cards\nApart = add\nOn top = subtract")
-                .font(.system(size: 12, weight: .semibold, design: .rounded))
-                .foregroundStyle(.white.opacity(0.65))
-                .fixedSize()
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Up to \(model.maxCards) cards\nApart = add\nOn top = subtract")
+                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.65))
+                    .fixedSize()
+                if model.turboRules != nil {
+                    // Keeps its place while empty so the hint doesn't jump.
+                    TurboMeter(fraction: model.turboFraction)
+                        .opacity(model.turboFraction > 0 ? 1 : 0)
+                        .animation(.easeOut(duration: 0.25), value: model.turboFraction > 0)
+                }
+            }
 
             Spacer(minLength: 4)
 
