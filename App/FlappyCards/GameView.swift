@@ -465,7 +465,7 @@ struct HandView: View {
         }
     }
 
-    /// "7 of 12 in hand", or just the count when there is no limit.
+    /// "7 of 10 in hand", or just the count when there is no limit.
     private var handCount: String {
         let game = model.table
         let count = model.burst == nil ? game.hand.count : 0

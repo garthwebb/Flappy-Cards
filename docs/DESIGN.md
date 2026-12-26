@@ -94,7 +94,7 @@ struct GameConfig {
     var pipeMax = 10, pipeCopies = 2
     var flapMax = 15, flapCopies = 4
     var handSize = 7
-    var maxHandSize: Int? = 12           // nil means no limit
+    var maxHandSize: Int? = 10           // nil means no limit
     var timer: TimerConfig               // start, step, floor
 }
 ```

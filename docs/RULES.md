@@ -82,7 +82,7 @@ When the flap deck is empty, shuffle the discard pile to form a new flap deck.
 
 ### Hand limit
 
-You can hold at most **[tune]** 12 cards (`GameConfig.maxHandSize`). When your hand reaches the limit:
+You can hold at most **[tune]** 10 cards (`GameConfig.maxHandSize`). When your hand reaches the limit:
 
 - **No play available:** the screen says "Max cards", your whole hand explodes up off the screen into the discard pile, and you are dealt a new starting hand of 7. The same turn goes on. The clock stops during the animation, then carries on from where it was. The new cards don't count as draws (for level 2's draw limit).
 - **A play is available** (including a wild, or a pass on a zero distance): the screen says "Max cards - play exists!" and you can't draw again until you play.
@@ -172,5 +172,5 @@ What this says:
 - Three-card plays make the hand easy to empty. If emptying the hand still won, almost every game would end after about 6 pipes, so v1 deals a fresh hand instead and the full 19-pipe course always gets played.
 - Wilds cut draws per turn by about 15%.
 - "Games survived" on hard is low because the model assumes 5 s of thinking every turn and hard's floor is 6 s. Real players get faster on easy jumps; playtest before trusting that column.
-- The 12-card limit almost never throws the hand away for a bot that never misses a play: about 1 game in 90 on level 1, and fewer than 1 in 1,000 on levels 2 and 3. At 10 it is about 1 in 18 on level 1, at 8 about 1 in 3. People miss plays and draw more, so they will hit the limit more often, mostly with a play in hand.
+- With the 10-card limit, a bot that never misses a play throws its hand away in about 1 game in 18 on level 1, and about 1 in 1,000 on levels 2 and 3. At 8 it is about 1 in 3 on level 1, at 12 about 1 in 90. The first limit was 12; playtesting (2026-12-25) found that drawing up to it always turned up a match, so it dropped to 10.
 - The "out of cards" loss never happened in any setup.

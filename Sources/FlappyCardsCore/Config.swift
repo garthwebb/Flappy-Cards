@@ -9,7 +9,7 @@ public struct GameConfig: Hashable, Codable, Sendable {
     public var flapDeck: DeckComposition
     /// Cards dealt at the start. Default 7.
     public var handSize: Int
-    /// Most cards the hand can hold. Default 12. [tune] Reaching it with no
+    /// Most cards the hand can hold. Default 10. [tune] Reaching it with no
     /// legal play discards the hand and deals `handSize` new cards; with a legal
     /// play, drawing is refused until cards are played. `nil` means no limit.
     public var maxHandSize: Int?
@@ -38,7 +38,7 @@ public struct GameConfig: Hashable, Codable, Sendable {
         pipeDeck: DeckComposition = .uniform(maxValue: 10, copies: 2),
         flapDeck: DeckComposition = .uniform(maxValue: 15, copies: 4),
         handSize: Int = 7,
-        maxHandSize: Int? = 12,
+        maxHandSize: Int? = 10,
         timer: TimerConfig? = Difficulty.normal.timer,
         scoring: ScoringConfig = ScoringConfig(),
         achievements: AchievementConfig = AchievementConfig(),

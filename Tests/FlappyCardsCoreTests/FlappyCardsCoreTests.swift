@@ -85,6 +85,7 @@ final class SetupTests: XCTestCase {
             pipeDeck: .uniform(maxValue: 5, copies: 1),
             flapDeck: .uniform(maxValue: 3, copies: 1),
             handSize: 10,
+            maxHandSize: nil,
             wildCards: 0
         )
         let game = Game(config: config, seed: 3)
@@ -639,8 +640,8 @@ final class HandLimitTests: XCTestCase {
     }
 
     func testDefaultLimits() {
-        XCTAssertEqual(GameConfig().maxHandSize, 12)
-        for level in Level.allCases { XCTAssertEqual(level.config.maxHandSize, 12) }
+        XCTAssertEqual(GameConfig().maxHandSize, 10)
+        for level in Level.allCases { XCTAssertEqual(level.config.maxHandSize, 10) }
         XCTAssertNil(GameConfig.v0().maxHandSize)
     }
 
