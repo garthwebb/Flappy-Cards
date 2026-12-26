@@ -31,6 +31,11 @@ final class GameModel {
     private(set) var timeFraction: Double = 1
     private(set) var secondsLeft: Double?
 
+    /// The Turbo meter, 0 to 1. Stays full while the bird shoots through its pipes.
+    private(set) var turboFraction: Double = 0
+    /// The last extra time earned, for the "+5s" that pops off the clock.
+    private(set) var timeBonus: TimeBonus?
+
     // Play area: up to three cards, in stacks. Stacks sit apart and add; the
     // cards in a stack subtract in the order they were placed (first is the base).
     private(set) var playArea: [[Card]] = []
@@ -53,6 +58,7 @@ final class GameModel {
     private(set) var crashCount = 0
     private(set) var drawCount = 0
     private(set) var burstCount = 0
+    private(set) var turboCount = 0
 
     /// Set while a full hand with no play flies off the screen. The clock waits
     /// and the new hand stays hidden until it's done.
@@ -94,6 +100,9 @@ final class GameModel {
         if case .withinDraws(let limit) = game.config.cleanHandsWin { return limit }
         return nil
     }
+
+    /// The three-card rewards, on levels where three-card plays exist.
+    var turboRules: TurboConfig? { maxCards >= 3 ? game.config.turbo : nil }
 
     // MARK: - Reading
 
@@ -293,9 +302,16 @@ final class GameModel {
             timeFraction = 1
             secondsLeft = nil
         }
+        let charge = game.turboCharge
+        // Skip invisible changes, but always land on empty so the meter goes away.
+        if abs(charge - turboFraction) > 0.004 || (charge == 0 && turboFraction != 0) { turboFraction = charge }
     }
 
     private func handle(_ events: [GameEvent]) {
+        // Handled after the engine counts the pipes, so leave out Turbo's to
+        // get the number of the pipe that was played.
+        var playedPipe = game.pipesCleared
+        for case .turbo(let pipes, _) in events { playedPipe -= pipes.count }
         for event in events {
             switch event {
             case .turnStarted:
@@ -303,7 +319,14 @@ final class GameModel {
                 updateClock()
             case .pipeCleared:
                 flapCount += 1
+                turboFraction = game.turboCharge
                 sceneEvents.append(event)
+            case .turbo:
+                turboCount += 1
+                turboFraction = 1
+                sceneEvents.append(event)
+            case .timeBonus(let seconds):
+                timeBonus = TimeBonus(id: (timeBonus?.id ?? 0) + 1, seconds: Int(seconds))
             case .won:
                 sceneEvents.append(event)
             case .lost(let reason):
@@ -315,8 +338,7 @@ final class GameModel {
                 }
                 sceneEvents.append(event)
             case .achievementUnlocked(let achievement, let points):
-                // Events are handled after the engine counts the pipe, so this is its number.
-                earnedAchievements.append(EarnedAchievement(achievement: achievement, points: points, pipe: game.pipesCleared))
+                earnedAchievements.append(EarnedAchievement(achievement: achievement, points: points, pipe: playedPipe))
                 showBanner("\(achievement.displayName)! +\(points)", detail: achievement.detail(game.config.achievements),
                            achievement: achievement, points: points)
             case .reshuffled(let count):
@@ -419,6 +441,12 @@ struct Banner: Equatable {
     /// Set for achievements, which get their own animation instead of the plain banner.
     var achievement: Achievement? = nil
     var points: Int = 0
+}
+
+/// Extra clock time from a three-card play.
+struct TimeBonus: Equatable {
+    let id: Int
+    let seconds: Int
 }
 
 /// One achievement as it happened: what, for how much, and on which pipe.

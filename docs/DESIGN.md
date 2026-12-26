@@ -52,6 +52,7 @@ Familiar tropes we keep on purpose:
 - **The bird follows the cards.** While the player builds a play, the bird flies to the height the play area makes: counted from the current gap, positive up and negative down. Lay a 10 and it climbs; stack a 9 on it and it drops back; it pins at the top or the ground rather than going off screen.
 - **Success:** the bird flaps up or dives down to the gap, passes through, and the course scrolls to the next pipe set.
 - **Failure:** the bird hits the pipe or the ground, with a short crash animation and screen shake, then the game over card.
+- **Turbo:** when the meter fills, the bird grows a little, trails sparks, and dashes through the next 3 pipes at a steady speed, with "TURBO!" and the points on the ground strip.
 - **Zero distance:** the bird glides level through the gap.
 - **Character:** our own bird, drawn fresh, that reads instantly as a nod to the original. One option is a bird folded from a playing card, with pipes styled as tall card stacks or as classic pipes with card suits on them. To be settled in the art issue.
 
@@ -64,6 +65,7 @@ Familiar tropes we keep on purpose:
 - **Auto resolve:** as soon as the cards in the play area equal the distance, the play resolves. No confirm button.
 - **Wrong play:** if three cards are down and don't match, they shake and stay in place, and the player can drag one back. With one or two cards down nothing happens, since a third card may finish the play. Only time is lost.
 - **Pipes left:** a big badge in the top right. From 3 pipes left it turns yellow, pulses, and shakes as each pipe is cleared.
+- **Three-card play:** "+5s" pops off the timer bar, and the Turbo meter appears in the top left with its new charge. It shrinks with the clock and disappears when empty.
 - **Missed play:** if the timer runs out while the hand held a legal play, the simplest one pops up out of the hand, highlighted, before the results card.
 - **Draw:** tap the flap deck. One card per tap.
 - **Pass:** on a zero distance, a Pass button appears next to the play area.

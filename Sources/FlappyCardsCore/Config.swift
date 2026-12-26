@@ -33,6 +33,9 @@ public struct GameConfig: Hashable, Codable, Sendable {
     /// Whether emptying the hand wins. When it doesn't, it scores the Clean
     /// Hands bonus and deals a fresh hand, and the flight goes on.
     public var cleanHandsWin: CleanHandsWin
+    /// Rewards for three-card plays: extra clock time and the Turbo meter.
+    /// `nil` turns them off. Never comes up when `maxCardsPerPlay` is 2.
+    public var turbo: TurboConfig?
 
     public init(
         pipeDeck: DeckComposition = .uniform(maxValue: 10, copies: 2),
@@ -46,7 +49,8 @@ public struct GameConfig: Hashable, Codable, Sendable {
         distanceRule: DistanceRule = .magnitude,
         wildCards: Int = 4,
         maxCardsPerPlay: Int = 3,
-        cleanHandsWin: CleanHandsWin = .never
+        cleanHandsWin: CleanHandsWin = .never,
+        turbo: TurboConfig? = TurboConfig()
     ) {
         self.pipeDeck = pipeDeck
         self.flapDeck = flapDeck
@@ -60,6 +64,7 @@ public struct GameConfig: Hashable, Codable, Sendable {
         self.wildCards = wildCards
         self.maxCardsPerPlay = maxCardsPerPlay
         self.cleanHandsWin = cleanHandsWin
+        self.turbo = turbo
     }
 
     /// The rules as first written (v0): signed distances, no wild cards, two cards at most, no hand limit.
@@ -71,7 +76,8 @@ public struct GameConfig: Hashable, Codable, Sendable {
             distanceRule: .signed,
             wildCards: 0,
             maxCardsPerPlay: 2,
-            cleanHandsWin: .always
+            cleanHandsWin: .always,
+            turbo: nil
         )
     }
 
@@ -97,6 +103,31 @@ public enum CleanHandsWin: Hashable, Codable, Sendable {
     case withinDraws(Int)
     /// Emptying the hand is a bonus and a new hand; only the course wins (level 3).
     case never
+}
+
+/// Rewards for clearing a pipe with a three-card play: more time on the next
+/// turn, and charge for the Turbo meter. The meter drains while the clock runs.
+/// Filling it empties it and shoots the bird through the next few pipes for a bonus.
+public struct TurboConfig: Hashable, Codable, Sendable {
+    /// Seconds added to the next turn's clock.
+    public var bonusSeconds: Double
+    /// Share of the meter one three-card play fills (1 = the whole meter).
+    public var chargePerPlay: Double
+    /// Share of the meter lost per second of turn time.
+    public var drainPerSecond: Double
+    /// Pipes the bird shoots through when the meter fills.
+    public var pipes: Int
+    /// Points for filling the meter, on top of the points for each pipe.
+    public var bonus: Int
+
+    public init(bonusSeconds: Double = 5, chargePerPlay: Double = 0.45, drainPerSecond: Double = 1.0 / 60,
+                pipes: Int = 3, bonus: Int = 500) {
+        self.bonusSeconds = bonusSeconds
+        self.chargePerPlay = chargePerPlay
+        self.drainPerSecond = drainPerSecond
+        self.pipes = pipes
+        self.bonus = bonus
+    }
 }
 
 public enum DistanceRule: String, Hashable, Codable, Sendable {

@@ -11,6 +11,7 @@ import FlappyCardsCore
 /// the play area make, counted from the current gap: a positive value climbs,
 /// a negative one (a stack with the bigger card on top) dives. On a clear
 /// it flaps (or dives) through the gap and the course scrolls one pipe along.
+/// Turbo shoots it through several pipes in a row, trailing sparks.
 ///
 /// The scene also drives the game clock: `update(_:)` calls `model.tick(_:)`.
 final class FlightScene: SKScene {
@@ -32,6 +33,14 @@ final class FlightScene: SKScene {
     private var aimedValue = 0
     private var builtForSize: CGSize = .zero
     private var winPending = false
+    /// Pipes still to bring in from the right during the current animation, in order.
+    private var upcomingPipes: [Card] = []
+    /// Turbo pipes the bird still has to shoot through, and the points to show for them.
+    private var turboLeft = 0
+    private var turboPoints = 0
+    private var inTurbo = false
+    /// Course speed in points per second, for the ground.
+    private var animationSpeed: CGFloat = 260
 
     init(model: GameModel) {
         self.model = model
@@ -177,14 +186,21 @@ final class FlightScene: SKScene {
         lastTime = currentTime
 
         model.tick(dt)
+        var clearedPipe = false
         for event in model.takeSceneEvents() {
             switch event {
-            case .pipeCleared: flapThrough()
+            case .pipeCleared:
+                clearedPipe = true
+            case .turbo(let pipes, let points):
+                upcomingPipes = pipes
+                turboLeft = pipes.count
+                turboPoints = points
             case .won: winPending = true
             case .lost(let reason): crash(reason)
             default: break
             }
         }
+        if clearedPipe { startFlap() }
 
         if mode == .waiting, model.game.phase == .awaitingPlay {
             mode = .gliding
@@ -198,10 +214,11 @@ final class FlightScene: SKScene {
         }
 
         if mode != .over {
-            let speed: CGFloat = mode == .animating ? 260 : 30
+            let speed: CGFloat = mode == .animating ? animationSpeed : 30
             ground.scroll(by: speed * dt)
-            scrollClouds(by: (mode == .animating ? 40 : 8) * dt)
+            scrollClouds(by: (mode == .animating ? (inTurbo ? 120 : 40) : 8) * dt)
         }
+        if inTurbo { leaveSpark() }
     }
 
     /// The drift is the timer: the bird reaches the next pipe as time runs out.
@@ -240,12 +257,24 @@ final class FlightScene: SKScene {
 
     // MARK: - Animations
 
-    /// The bird flaps (or dives) to the next gap and the course scrolls one pipe.
-    private func flapThrough() {
+    /// The played pipe, then any Turbo pipes, then the next one to play.
+    private func startFlap() {
         guard pipes.count == 2 else { return }
         mode = .animating
         removeAction(forKey: "firstTurn")
-        let game = model.game
+        if let next = model.game.targetPipe, !model.game.phase.isOver { upcomingPipes.append(next) }
+        // The next pipe card needs time to land before the clock starts.
+        flapThrough(seconds: 0.55, pause: 0.2)
+    }
+
+    /// The bird flaps (or dives) to the next gap and the course scrolls one pipe.
+    private func flapThrough(seconds: TimeInterval, pause: TimeInterval) {
+        guard pipes.count == 2 else {
+            endTurbo()
+            afterFlap()
+            return
+        }
+        animationSpeed = spacing / CGFloat(seconds)
         let target = pipes[1]
         let targetY = gapY(target.value)
         let rising = targetY > bird.position.y + 1
@@ -253,11 +282,11 @@ final class FlightScene: SKScene {
         bird.removeAction(forKey: "move")
         bird.removeAction(forKey: "settle")
         bird.flapFast()
-        let move = SKAction.moveTo(y: targetY, duration: 0.22)
+        let move = SKAction.moveTo(y: targetY, duration: seconds * 0.4)
         move.timingMode = .easeOut
         // Back to its spot just past the pipe, keeping pace with the scroll,
         // so it passes through the gap it just cleared.
-        let back = SKAction.moveTo(x: birdX, duration: 0.55)
+        let back = SKAction.moveTo(x: birdX, duration: seconds)
         back.timingMode = .easeInEaseOut
         bird.run(back, withKey: "drift")
         let tilt = SKAction.rotate(toAngle: rising ? 0.45 : (abs(targetY - bird.position.y) < 2 ? 0 : -0.35), duration: 0.1)
@@ -265,20 +294,85 @@ final class FlightScene: SKScene {
         bird.run(.sequence([.group([move, tilt]), level]), withKey: "move")
 
         // The next pipe comes in from the right, if the course goes on.
-        if let next = game.targetPipe, !game.phase.isOver {
+        if !upcomingPipes.isEmpty {
+            let next = upcomingPipes.removeFirst()
             let newPipe = makePipe(next, x: targetPipeX + spacing)
-            newPipe.dealCard(delay: 0.25)
+            // Turbo pipes go by too fast to deal onto; the next one to play gets the flourish.
+            if upcomingPipes.isEmpty { newPipe.dealCard(delay: seconds * 0.45) }
             pipes.append(newPipe)
         }
 
-        let scroll = SKAction.moveBy(x: -spacing, y: 0, duration: 0.55)
-        scroll.timingMode = .easeInEaseOut
+        let scroll = SKAction.moveBy(x: -spacing, y: 0, duration: seconds)
+        // Turbo runs at a steady speed so the pipes blur into one dash.
+        scroll.timingMode = inTurbo ? .linear : .easeInEaseOut
         let cleared = pipes.removeFirst()
         cleared.run(.sequence([scroll, .removeFromParent()]))
         for pipe in pipes { pipe.run(scroll) }
 
-        // Wait for the new pipe card to land before the clock starts.
-        run(.sequence([.wait(forDuration: 0.75), .run { [weak self] in self?.afterFlap() }]))
+        run(.sequence([.wait(forDuration: seconds + pause), .run { [weak self] in self?.nextFlap() }]))
+    }
+
+    /// Carries on through the Turbo pipes, if any are left.
+    private func nextFlap() {
+        guard turboLeft > 0 else {
+            endTurbo()
+            afterFlap()
+            return
+        }
+        if !inTurbo { startTurbo() }
+        turboLeft -= 1
+        // Hold after the last one so the next pipe card can land.
+        flapThrough(seconds: 0.36, pause: turboLeft == 0 ? 0.4 : 0)
+    }
+
+    private func startTurbo() {
+        inTurbo = true
+        bird.run(.scale(to: 1.25, duration: 0.12))
+
+        let title = SKLabelNode(text: "TURBO! +\(turboPoints)")
+        title.fontName = "HelveticaNeue-CondensedBlack"
+        title.fontSize = 34
+        title.fontColor = .yellow
+        title.verticalAlignmentMode = .center
+        title.position = CGPoint(x: size.width / 2, y: groundHeight / 2)
+        title.zPosition = 50
+        let shadow = SKLabelNode(text: title.text)
+        shadow.fontName = title.fontName
+        shadow.fontSize = title.fontSize
+        shadow.fontColor = Palette.ink
+        shadow.verticalAlignmentMode = .center
+        shadow.position = CGPoint(x: 2, y: -2)
+        shadow.zPosition = -1
+        title.addChild(shadow)
+        title.setScale(0.2)
+        addChild(title)
+        title.run(.sequence([
+            .scale(to: 1.15, duration: 0.15), .scale(to: 1, duration: 0.1),
+            .wait(forDuration: 1.4), .fadeOut(withDuration: 0.3), .removeFromParent(),
+        ]))
+    }
+
+    private func endTurbo() {
+        upcomingPipes = []
+        turboLeft = 0
+        guard inTurbo else { return }
+        inTurbo = false
+        bird.run(.scale(to: 1, duration: 0.2))
+    }
+
+    /// One spark of the trail behind a Turbo bird.
+    private func leaveSpark() {
+        let spark = SKShapeNode(circleOfRadius: .random(in: 4...9))
+        spark.fillColor = [SKColor.yellow, .orange, Palette.cardRed].randomElement() ?? .yellow
+        spark.strokeColor = .clear
+        spark.position = CGPoint(x: bird.position.x - 18, y: bird.position.y + .random(in: -8...8))
+        spark.zPosition = 19
+        addChild(spark)
+        spark.run(.sequence([
+            .group([.moveBy(x: -120, y: .random(in: -14...14), duration: 0.35),
+                    .scale(to: 0.1, duration: 0.35), .fadeOut(withDuration: 0.35)]),
+            .removeFromParent(),
+        ]))
     }
 
     private func afterFlap() {

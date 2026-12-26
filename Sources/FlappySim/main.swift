@@ -7,7 +7,8 @@ import Foundation
 // A greedy bot plays every game untimed: it makes the play that sheds the
 // most cards (wilds only as a last resort), otherwise draws. We then estimate
 // how often a human would run out of time, assuming a turn takes
-// `thinkSeconds` plus `secondsPerDraw` for each card drawn.
+// `thinkSeconds` plus `secondsPerDraw` for each card drawn. The Turbo meter
+// drains by the same estimate.
 
 let games = CommandLine.arguments.dropFirst().first.flatMap(Int.init) ?? 5_000
 let thinkSeconds = 5.0
@@ -20,8 +21,9 @@ struct Result {
     var handsEmptied = 0
     var cleanHands = 0, courseCleared = 0, wildsPlayed = 0
     var handBursts = 0
+    var turbos = 0
     var drawsPerTurn: [Int] = []
-    var turnIndexDraws: [(Int, Int)] = []  // (pipes cleared before the turn, draws)
+    var turnIndexDraws: [(pipes: Int, draws: Int, bonus: Double)] = []  // pipes cleared before the turn (without Turbo's), draws, bonus seconds
     var gameStarts: [Int] = []  // index into turnIndexDraws where each game starts
 }
 
@@ -30,10 +32,12 @@ func simulate(_ config: GameConfig) throws -> Result {
     for seed in 0..<games {
         var game = Game(config: config, seed: UInt64(seed))
         var drawsThisTurn = 0
+        var bonusSeconds = 0.0
         result.gameStarts.append(result.turnIndexDraws.count)
         while !game.phase.isOver {
             if game.phase == .revealing {
                 game.startTurn()
+                game.advanceTime(by: thinkSeconds)
                 result.turns += 1
                 result.handAtStart += game.hand.count
                 drawsThisTurn = 0
@@ -48,12 +52,14 @@ func simulate(_ config: GameConfig) throws -> Result {
             let normal = plays.filter { if case .wild = $0 { false } else { true } }
             // Wilds only when there is no other play: a wild beats drawing.
             if let play = normal.max(by: { $0.cards.count < $1.cards.count }) ?? plays.first {
-                let before = game.pipesCleared
+                let before = game.pipesCleared - game.stats.turboPipes
                 try game.apply(play)
                 result.drawsPerTurn.append(drawsThisTurn)
-                result.turnIndexDraws.append((before, drawsThisTurn))
+                result.turnIndexDraws.append((before, drawsThisTurn, bonusSeconds))
+                bonusSeconds = play.cards.count == 3 ? config.turbo?.bonusSeconds ?? 0 : 0
             } else if game.canDraw {
                 try game.draw()
+                game.advanceTime(by: secondsPerDraw)
                 drawsThisTurn += 1
                 result.draws += 1
             } else {
@@ -66,6 +72,7 @@ func simulate(_ config: GameConfig) throws -> Result {
         case .lost(.outOfCards): result.outOfCards += 1
         default: break
         }
+        result.turbos += game.stats.turbos
         result.wildsPlayed += game.stats.wildsPlayed
         result.pipes += game.pipesCleared
         result.handBursts += game.stats.handBursts
@@ -80,8 +87,8 @@ func pct(_ a: Int, _ b: Int) -> String {
 }
 
 func timeoutRate(_ result: Result, _ timer: TimerConfig) -> String {
-    let late = result.turnIndexDraws.filter { cleared, draws in
-        thinkSeconds + secondsPerDraw * Double(draws) > timer.limit(pipesCleared: cleared)
+    let late = result.turnIndexDraws.filter { turn in
+        thinkSeconds + secondsPerDraw * Double(turn.draws) > timer.limit(pipesCleared: turn.pipes) + turn.bonus
     }.count
     return pct(late, result.turnIndexDraws.count)
 }
@@ -92,7 +99,7 @@ func survivalRate(_ result: Result, _ timer: TimerConfig) -> String {
     var survived = 0
     for g in 0..<result.gameStarts.count {
         let turns = result.turnIndexDraws[bounds[g]..<bounds[g + 1]]
-        if !turns.contains(where: { thinkSeconds + secondsPerDraw * Double($0.1) > timer.limit(pipesCleared: $0.0) }) {
+        if !turns.contains(where: { thinkSeconds + secondsPerDraw * Double($0.draws) > timer.limit(pipesCleared: $0.pipes) + $0.bonus }) {
             survived += 1
         }
     }
@@ -120,8 +127,8 @@ let setups: [(String, GameConfig, [String: TimerConfig])] = [
 }
 
 print("\(games) games per setup. Timeout estimate: \(thinkSeconds) s to think + \(secondsPerDraw) s per draw.")
-print("| Setup | Playable without drawing | Draws/turn | Turns with 3+ draws | Out of cards | Clean Hands wins | Hands emptied/game | Wilds/game | Avg hand | Pipes/game | Late turns easy / normal / hard | Games survived easy / normal / hard |")
-print("|---|---|---|---|---|---|---|---|---|---|---|---|")
+print("| Setup | Playable without drawing | Draws/turn | Turns with 3+ draws | Out of cards | Clean Hands wins | Hands emptied/game | Wilds/game | Turbos/game | Avg hand | Pipes/game | Late turns easy / normal / hard | Games survived easy / normal / hard |")
+print("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
 for (name, config, timers) in setups {
     let r = try simulate(config)
     let heavy = r.drawsPerTurn.filter { $0 >= 3 }.count
@@ -129,7 +136,7 @@ for (name, config, timers) in setups {
     let survive = ["easy", "normal", "hard"].map { survivalRate(r, timers[$0]!) }.joined(separator: " / ")
     let dpt = Double(r.draws) / Double(max(1, r.turns))
     let wpg = Double(r.wildsPlayed) / Double(games)
-    print("| \(name) | \(pct(r.playableAtStart, r.turns)) | \(String(format: "%.2f", dpt)) | \(pct(heavy, r.drawsPerTurn.count)) | \(pct(r.outOfCards, games)) | \(pct(r.cleanHands, games)) | \(String(format: "%.1f", Double(r.handsEmptied) / Double(games))) | \(String(format: "%.1f", wpg)) | \(String(format: "%.1f", Double(r.handAtStart) / Double(max(1, r.turns)))) | \(String(format: "%.1f", Double(r.pipes) / Double(games))) | \(late) | \(survive) |")
+    print("| \(name) | \(pct(r.playableAtStart, r.turns)) | \(String(format: "%.2f", dpt)) | \(pct(heavy, r.drawsPerTurn.count)) | \(pct(r.outOfCards, games)) | \(pct(r.cleanHands, games)) | \(String(format: "%.1f", Double(r.handsEmptied) / Double(games))) | \(String(format: "%.1f", wpg)) | \(String(format: "%.2f", Double(r.turbos) / Double(games))) | \(String(format: "%.1f", Double(r.handAtStart) / Double(max(1, r.turns)))) | \(String(format: "%.1f", Double(r.pipes) / Double(games))) | \(late) | \(survive) |")
 }
 
 print("")
@@ -154,4 +161,24 @@ for limit in [8, 9, 10, 11, 12, 14] {
         return String(format: "%.3f", Double(try simulate(config).handBursts) / Double(games))
     }
     print("| \(limit) | \(rates.joined(separator: " | ")) |")
+}
+
+print("")
+print("Turbo on level 3: how often it fires, and turns played by hand, by charge per three-card play")
+for charge in [0.35, 0.4, 0.45, 0.5] {
+    var config = Level.three.config
+    config.timer = nil
+    config.turbo?.chargePerPlay = charge
+    let r = try simulate(config)
+    print("- \(charge): \(String(format: "%.2f", Double(r.turbos) / Double(games))) Turbos/game, \(String(format: "%.1f", Double(r.turns) / Double(games))) turns/game")
+}
+
+print("")
+print("Level 2 goal met, with and without Turbo")
+for turbo in [TurboConfig(), nil] {
+    var config = Level.two.config
+    config.timer = nil
+    config.turbo = turbo
+    let r = try simulate(config)
+    print("- \(turbo == nil ? "without" : "with"): \(pct(r.cleanHands, games))")
 }

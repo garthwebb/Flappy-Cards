@@ -49,6 +49,11 @@ public enum GameEvent: Hashable, Sendable {
     case played(Play)
     case pipeCleared(distance: Int, points: Int)
     case achievementUnlocked(Achievement, points: Int)
+    /// A three-card play earned extra time on the next turn's clock.
+    case timeBonus(seconds: Double)
+    /// The Turbo meter filled: the bird shoots through these pipes, in order.
+    /// `points` covers the pipes and the bonus.
+    case turbo(pipes: [Card], points: Int)
     case won(WinReason, bonus: Int)
     case lost(LossReason)
 }
@@ -86,6 +91,12 @@ public struct Game: Hashable, Codable, Sendable {
     public private(set) var timeLimit: Double?
     /// Seconds left this turn, or `nil` when untimed or not yet started.
     public private(set) var timeRemaining: Double?
+
+    /// How full the Turbo meter is, from 0 to 1. Three-card plays charge it and
+    /// it drains while the clock runs.
+    public private(set) var turboCharge: Double = 0
+    /// Seconds the last play added to the next turn's clock.
+    public private(set) var bonusTime: Double = 0
 
     public private(set) var score = Score()
     public private(set) var stats = GameStats()
@@ -185,7 +196,9 @@ public struct Game: Hashable, Codable, Sendable {
         phase = .awaitingPlay
         stats.turns += 1
         stats.drawsThisTurn = 0
-        timeLimit = config.timer?.limit(pipesCleared: pipesCleared)
+        // Turbo's free pipes don't make the clock any faster.
+        timeLimit = config.timer.map { $0.limit(pipesCleared: pipesCleared - stats.turboPipes) + bonusTime }
+        bonusTime = 0
         timeRemaining = timeLimit
         var events: [GameEvent] = [.turnStarted(distance: distance, timeLimit: timeLimit)]
         checkHandLimit(&events)
@@ -194,11 +207,15 @@ public struct Game: Hashable, Codable, Sendable {
     }
 
     /// Runs the turn clock. The clock keeps running while the player draws.
-    /// Ends the game with `.timeout` when time runs out. Does nothing when
-    /// untimed or not awaiting a play.
+    /// Ends the game with `.timeout` when time runs out, unless untimed. Also
+    /// drains the Turbo meter. Does nothing when not awaiting a play.
     @discardableResult
     public mutating func advanceTime(by seconds: Double) -> [GameEvent] {
-        guard phase == .awaitingPlay, let remaining = timeRemaining else { return [] }
+        guard phase == .awaitingPlay else { return [] }
+        if let turbo = config.turbo {
+            turboCharge = max(0, turboCharge - turbo.drainPerSecond * seconds)
+        }
+        guard let remaining = timeRemaining else { return [] }
         let left = remaining - seconds
         if left <= 0 {
             timeRemaining = 0
@@ -296,6 +313,7 @@ public struct Game: Hashable, Codable, Sendable {
             dealNewHand(into: &events)
             events.append(.cleanHands(bonus: bonus, newHand: hand))
         }
+        rewardThreeCardPlay(play, into: &events)
         if pipeDeck.isEmpty {
             win(.courseCleared, into: &events)
         } else {
@@ -312,6 +330,30 @@ public struct Game: Hashable, Codable, Sendable {
         case .always: true
         case .withinDraws(let limit): stats.totalDraws <= limit
         case .never: false
+        }
+    }
+
+    /// Three-card plays add time to the next turn and charge the Turbo meter.
+    /// A full meter empties and clears the next few pipes for free.
+    private mutating func rewardThreeCardPlay(_ play: Play, into events: inout [GameEvent]) {
+        guard let turbo = config.turbo, play.cards.count == 3, !pipeDeck.isEmpty else { return }
+        turboCharge = min(1, turboCharge + turbo.chargePerPlay)
+        if turboCharge >= 1 {
+            turboCharge = 0
+            let count = min(turbo.pipes, pipeDeck.count)
+            let passed = Array(pipeDeck.suffix(count).reversed())
+            pipeDeck.removeLast(count)
+            pipeTrack += passed
+            pipesCleared += count
+            stats.turbos += 1
+            stats.turboPipes += count
+            score.pipePoints += count * config.scoring.perPipe
+            score.turboPoints += turbo.bonus
+            events.append(.turbo(pipes: passed, points: count * config.scoring.perPipe + turbo.bonus))
+        }
+        if config.timer != nil, turbo.bonusSeconds > 0, !pipeDeck.isEmpty {
+            bonusTime = turbo.bonusSeconds
+            events.append(.timeBonus(seconds: turbo.bonusSeconds))
         }
     }
 

@@ -96,6 +96,19 @@ When your play matches the distance:
 3. The face-up pipe card moves onto the pipe track, becoming the bird's new position.
 4. The next pipe card is turned face up, revealing the new distance, and the timer restarts.
 
+### Three-card rewards and Turbo
+
+Clearing a pipe with a three-card play (three apart, a stack of three, or a stack plus one) earns two things. All values are **[tune]** and live in `GameConfig.turbo`.
+
+- **More time:** the next turn's clock starts with 5 extra seconds.
+- **Turbo charge:** the Turbo meter fills by 45%. It drains while the clock runs, about 1% every 0.6 seconds, so one charge lasts 27 seconds, and the meter goes away when it's empty. It holds still while pipes scroll and while a full hand explodes.
+
+Three three-card plays fill the meter if the two turns between them take 21 seconds or less in total. Other plays in between don't reset it; they only cost the time they take.
+
+**When the meter fills:** it empties, and the bird shoots through the next 3 pipes by itself. Each one scores its normal 100 points, plus a 500 point Turbo bonus. Those 3 pipes don't speed up the turn timer, and they don't count toward or break any streak. If fewer than 3 pipes are left, the bird takes what's there and clears the course.
+
+If the third play also empties your hand and that wins the level, the win comes first and there is no Turbo. Level 1 has no three-card plays, so it has no meter.
+
 ## End of the game
 
 **You win when** the pipe deck runs out (you cleared the last pipe), or, on levels 1 and 2, when you empty your hand (see Levels).
@@ -123,7 +136,7 @@ In simulation, a greedy bot meets the level 2 goal in about 69% of games with a 
 
 ## Timer and difficulty
 
-The turn timer starts long and gets shorter with each pipe cleared, down to a floor. Each level uses one of these paces, which set the starting time, the step, and the floor. Starting values **[tune]**:
+The turn timer starts long and gets shorter with each pipe cleared, down to a floor. A three-card play adds 5 seconds to the next turn on top of that. Each level uses one of these paces, which set the starting time, the step, and the floor. Starting values **[tune]**:
 
 | Difficulty | Start | Shorter by, per pipe | Floor |
 |---|---|---|---|
@@ -143,6 +156,7 @@ A game ends in a win or a loss, and points come from pipes cleared plus achievem
 | Time left on the clock when you clear a pipe | 10 per second left, rounded down |
 | Win by clearing the course | 1,000 |
 | Emptying your hand ("Clean Hands"), each time | 500 |
+| Turbo, each time (its 3 pipes also score 100 each) | 500 |
 | Each achievement below, once per game | 250 |
 
 Achievements are one-off bonuses (list to be finalized). Each one plays its own short animation the moment it's earned (Deep Dive falls down the screen, Shed a Pair drops its "Pair", Big Flap flaps and flies off), with its points and what earned it; if several land on the same pipe they show one after another. The results card lists every achievement from the game with the pipe it came on and its points.
@@ -173,4 +187,7 @@ What this says:
 - Wilds cut draws per turn by about 15%.
 - "Games survived" on hard is low because the model assumes 5 s of thinking every turn and hard's floor is 6 s. Real players get faster on easy jumps; playtest before trusting that column.
 - With the 10-card limit, a bot that never misses a play throws its hand away in about 1 game in 18 on level 1, and about 1 in 1,000 on levels 2 and 3. At 8 it is about 1 in 3 on level 1, at 12 about 1 in 90. The first limit was 12; playtesting (2026-12-25) found that drawing up to it always turned up a match, so it dropped to 10.
+- With the three-card rewards (3,000 games, same bot, 10-card limit), the bot sets off Turbo about 1.6 times per level 3 game and plays 14.6 turns by hand instead of 19. Charging 35% per play gives 0.9 per game, 50% gives 1.8. The bot plays three cards whenever it can, so expect people to see it less.
+- The rewards also make the clock easier: "games survived" on normal goes from 68% in the table above to 97%, and on hard from 9% to 61%. If level 3 now feels too easy, shorten the timers or the 5 seconds first.
+- Turbo doesn't change how often the bot meets the level 2 goal (70% with it and without it).
 - The "out of cards" loss never happened in any setup.

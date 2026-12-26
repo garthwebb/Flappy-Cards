@@ -239,6 +239,9 @@ struct ResultsView: View {
                     if score.cleanHandsPoints > 0 {
                         row("Clean Hands \u{00D7}\(game.stats.cleanHands)", "\(score.cleanHandsPoints)")
                     }
+                    if score.turboPoints > 0 {
+                        row("Turbo \u{00D7}\(game.stats.turbos)", "\(score.turboPoints)")
+                    }
                     if score.winBonus > 0 { row("Win bonus", "\(score.winBonus)") }
                     row("Cards drawn", "\(game.stats.totalDraws)")
                     if let missed = model.missedPlay {

@@ -746,3 +746,119 @@ final class HandLimitTests: XCTestCase {
         XCTAssertGreaterThan(bursts, 0)
     }
 }
+
+final class TurboTests: XCTestCase {
+    /// Every pipe jump is 3, made with 1 + 1 + 1. Deals nothing extra, so each
+    /// test holds exactly the cards it lists.
+    private func flight(pipesAfterFirst: Int, plays: Int, config: GameConfig = GameConfig()) -> Game {
+        let upcoming = (0..<pipesAfterFirst).map { $0 % 2 == 0 ? 1 : 4 }
+        return makeGame(current: 1, target: 4, upcoming: Array(upcoming.reversed()),
+                        hand: Array(repeating: 1, count: plays * 3) + [9], config: config).0
+    }
+
+    private func playThree(_ game: inout Game) throws -> [GameEvent] {
+        let ones = game.hand.filter { $0.value == 1 }
+        return try game.apply(.sumOfThree(ones[0], ones[1], ones[2]))
+    }
+
+    private var roomy: GameConfig { GameConfig(maxHandSize: nil) }
+
+    func testThreeCardPlayAddsTimeToTheNextTurnOnly() throws {
+        var game = flight(pipesAfterFirst: 6, plays: 1, config: roomy)
+        XCTAssertEqual(game.timeLimit!, 20, accuracy: 1e-9)
+        XCTAssertTrue(try playThree(&game).contains(.timeBonus(seconds: 5)))
+        game.startTurn()
+        XCTAssertEqual(game.timeLimit!, 19.4 + 5, accuracy: 1e-9)
+        XCTAssertEqual(game.timeRemaining, game.timeLimit)
+        XCTAssertEqual(game.bonusTime, 0)
+    }
+
+    func testTwoCardPlayEarnsNothing() throws {
+        let (start, hand) = makeGame(current: 1, target: 4, upcoming: [1], hand: [1, 2, 9], config: GameConfig())
+        var game = start
+        let events = try game.apply(.sum(hand[0], hand[1]))
+        XCTAssertFalse(events.contains(.timeBonus(seconds: 5)))
+        XCTAssertEqual(game.turboCharge, 0)
+        game.startTurn()
+        XCTAssertEqual(game.timeLimit!, 19.4, accuracy: 1e-9)
+    }
+
+    func testMeterDrainsToEmptyWithTheClock() throws {
+        var game = flight(pipesAfterFirst: 6, plays: 1, config: roomy)
+        _ = try playThree(&game)
+        XCTAssertEqual(game.turboCharge, 0.45, accuracy: 1e-9)
+        game.advanceTime(by: 5)
+        XCTAssertEqual(game.turboCharge, 0.45, accuracy: 1e-9, "Holds while the next pipe is revealed")
+        game.startTurn()
+        game.advanceTime(by: 6)
+        XCTAssertEqual(game.turboCharge, 0.35, accuracy: 1e-9)
+        var untimedConfig = roomy
+        untimedConfig.timer = nil
+        var untimedGame = flight(pipesAfterFirst: 6, plays: 1, config: untimedConfig)
+        XCTAssertEqual(try playThree(&untimedGame).filter { if case .timeBonus = $0 { true } else { false } }, [])
+        untimedGame.startTurn()
+        untimedGame.advanceTime(by: 100)
+        XCTAssertEqual(untimedGame.turboCharge, 0)
+    }
+
+    func testThreeInARowShootsThroughThreePipes() throws {
+        var game = flight(pipesAfterFirst: 8, plays: 3, config: roomy)
+        for _ in 0..<2 {
+            _ = try playThree(&game)
+            game.startTurn()
+            game.advanceTime(by: 9)
+        }
+        let next = Array(game.pipeDeck.dropLast().suffix(3).reversed())
+        let before = game.score
+        let events = try playThree(&game)
+        XCTAssertTrue(events.contains(.turbo(pipes: next, points: 800)))
+        XCTAssertEqual(game.pipesCleared, 6)
+        XCTAssertEqual(game.pipesRemaining, 3)
+        XCTAssertEqual(game.currentPipe, next.last)
+        XCTAssertEqual(game.score.turboPoints, 500)
+        XCTAssertEqual(game.score.pipePoints - before.pipePoints, 400)
+        XCTAssertEqual(game.turboCharge, 0)
+        XCTAssertEqual(game.stats.turbos, 1)
+        XCTAssertEqual(game.stats.turboPipes, 3)
+        XCTAssertEqual(game.phase, .revealing)
+        // Three pipes were played, so the clock is on its fourth turn, plus the bonus.
+        game.startTurn()
+        XCTAssertEqual(game.timeLimit!, 20 - 0.6 * 3 + 5, accuracy: 1e-9)
+    }
+
+    func testSlowPlaysDoNotFillTheMeter() throws {
+        var game = flight(pipesAfterFirst: 8, plays: 3, config: roomy)
+        for _ in 0..<2 {
+            _ = try playThree(&game)
+            game.startTurn()
+            game.advanceTime(by: 15)
+        }
+        _ = try playThree(&game)
+        XCTAssertEqual(game.stats.turbos, 0)
+        XCTAssertEqual(game.turboCharge, 0.85, accuracy: 1e-9)
+    }
+
+    func testTurboNearTheEndClearsTheCourse() throws {
+        var game = flight(pipesAfterFirst: 4, plays: 3, config: roomy)
+        for _ in 0..<2 {
+            _ = try playThree(&game)
+            game.startTurn()
+        }
+        let events = try playThree(&game)
+        XCTAssertEqual(game.phase, .won(.courseCleared))
+        XCTAssertEqual(game.pipesCleared, 5)
+        XCTAssertEqual(game.stats.turboPipes, 2)
+        XCTAssertEqual(events.last, .won(.courseCleared, bonus: 1_000))
+        XCTAssertFalse(events.contains(.timeBonus(seconds: 5)), "No next turn to give time to")
+    }
+
+    func testTurboCanBeTurnedOff() throws {
+        var config = roomy
+        config.turbo = nil
+        var game = flight(pipesAfterFirst: 6, plays: 1, config: config)
+        _ = try playThree(&game)
+        game.startTurn()
+        XCTAssertEqual(game.turboCharge, 0)
+        XCTAssertEqual(game.timeLimit!, 19.4, accuracy: 1e-9)
+    }
+}

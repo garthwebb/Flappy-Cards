@@ -53,6 +53,12 @@ struct GameView: View {
 
                 // The clock sits on the seam between the sky and the felt.
                 TimerBar(fraction: model.timeFraction, secondsLeft: model.secondsLeft)
+                    .overlay {
+                        if let bonus = model.timeBonus {
+                            TimeBonusPop(seconds: bonus.seconds).id(bonus.id)
+                        }
+                    }
+                    .zIndex(1)
 
                 TableView(model: model)
             }
@@ -91,6 +97,7 @@ struct GameView: View {
         .sensoryFeedback(.impact(weight: .medium), trigger: model.flapCount)
         .sensoryFeedback(.error, trigger: model.crashCount)
         .sensoryFeedback(.impact(weight: .heavy), trigger: model.burstCount)
+        .sensoryFeedback(.impact(weight: .heavy), trigger: model.turboCount)
         .sensoryFeedback(.warning, trigger: model.shakeCount)
         .sensoryFeedback(.selection, trigger: model.drawCount)
     }
@@ -101,7 +108,7 @@ extension Color {
     static let feltDark = Color(red: 0.08, green: 0.30, blue: 0.21)
 }
 
-/// Score and pipes left.
+/// Score, pipes left, and the Turbo meter while it has any charge.
 struct HUDView: View {
     let model: GameModel
     let onMenu: () -> Void
@@ -126,10 +133,14 @@ struct HUDView: View {
                 Spacer()
                 PipesLeftBadge(remaining: model.table.pipesRemaining)
             }
-            if let limit = model.drawLimit {
-                let drawn = model.table.stats.totalDraws
-                HStack {
-                    Spacer()
+            HStack {
+                if model.turboFraction > 0 {
+                    TurboMeter(fraction: model.turboFraction)
+                        .transition(.scale(scale: 0.5, anchor: .leading).combined(with: .opacity))
+                }
+                Spacer()
+                if let limit = model.drawLimit {
+                    let drawn = model.table.stats.totalDraws
                     Text("Draws \(drawn) of \(limit)")
                         .font(.system(size: 12, weight: .heavy, design: .rounded))
                         .monospacedDigit()
@@ -139,7 +150,74 @@ struct HUDView: View {
                         .background(drawn > limit ? Color.red.opacity(0.85) : Color.black.opacity(0.3), in: Capsule())
                 }
             }
+            .animation(.spring(duration: 0.3), value: model.turboFraction > 0)
         }
+    }
+}
+
+/// The Turbo meter: three-card plays fill it, the clock drains it, and it goes
+/// away when empty.
+struct TurboMeter: View {
+    let fraction: Double
+
+    private var full: Bool { fraction >= 1 }
+    private static let width: CGFloat = 96
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "bolt.fill")
+                .font(.system(size: 13, weight: .black))
+                .foregroundStyle(.yellow)
+            ZStack(alignment: .leading) {
+                Capsule().fill(.black.opacity(0.35))
+                Rectangle()
+                    .fill(LinearGradient(colors: [.yellow, .orange, .red], startPoint: .leading, endPoint: .trailing))
+                    .mask(alignment: .leading) {
+                        Rectangle().frame(width: Self.width * min(1, max(0, fraction)))
+                    }
+                Text(full ? "TURBO!" : "Turbo")
+                    .font(.system(size: 10, weight: .black, design: .rounded))
+                    .foregroundStyle(.white)
+                    .shadow(color: .black, radius: 0, x: 1, y: 1)
+                    .frame(maxWidth: .infinity)
+            }
+            .frame(width: Self.width, height: 14)
+            .clipShape(Capsule())
+            .overlay(Capsule().stroke(.white.opacity(0.8), lineWidth: 1.5))
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(.black.opacity(0.3), in: Capsule())
+        .scaleEffect(full ? 1.12 : 1, anchor: .leading)
+        .animation(.spring(duration: 0.3), value: fraction)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Turbo meter")
+        .accessibilityValue("\(Int(fraction * 100)) percent")
+    }
+}
+
+/// "+5s" rising off the clock after a three-card play, then fading.
+struct TimeBonusPop: View {
+    let seconds: Int
+    @State private var rise: CGFloat = 0
+    @State private var scale: CGFloat = 0.3
+    @State private var opacity: Double = 1
+
+    var body: some View {
+        Text("+\(seconds)s")
+            .font(.system(size: 26, weight: .black, design: .rounded))
+            .foregroundStyle(.green)
+            .shadow(color: .black, radius: 0, x: 2, y: 2)
+            .fixedSize()
+            .scaleEffect(scale)
+            .offset(y: rise)
+            .opacity(opacity)
+            .allowsHitTesting(false)
+            .task {
+                withAnimation(.spring(duration: 0.35, bounce: 0.5)) { scale = 1; rise = -26 }
+                try? await Task.sleep(for: .seconds(1))
+                withAnimation(.easeIn(duration: 0.4)) { rise = -50; opacity = 0 }
+            }
     }
 }
 
@@ -313,6 +391,11 @@ struct PlayAreaView: View {
                         .font(.system(size: 15, weight: .bold, design: .rounded))
                     Text("A \u{2605} wild clears any pipe on its own")
                         .font(.system(size: 12, weight: .medium, design: .rounded))
+                    if let turbo = model.turboRules {
+                        Text("3-card plays: +\(Int(turbo.bonusSeconds))s and charge Turbo")
+                            .font(.system(size: 12, weight: .bold, design: .rounded))
+                            .foregroundStyle(.yellow.opacity(0.9))
+                    }
                 }
                 .foregroundStyle(.white.opacity(0.7))
             } else {
