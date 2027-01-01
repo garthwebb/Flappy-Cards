@@ -12,7 +12,13 @@ public struct Card: Hashable, Codable, Sendable, CustomStringConvertible {
         self.value = value
     }
 
-    public var description: String { "\(value)#\(id)" }
+    /// The value wild cards carry. A wild has no number of its own.
+    public static let wildValue = 0
+
+    /// A wild card clears any pipe when played on its own.
+    public var isWild: Bool { value == Card.wildValue }
+
+    public var description: String { isWild ? "wild#\(id)" : "\(value)#\(id)" }
 }
 
 /// How many copies of each value a deck holds.

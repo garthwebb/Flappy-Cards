@@ -20,6 +20,10 @@ public struct Score: Hashable, Codable, Sendable {
     public internal(set) var pipePoints = 0
     /// Points for time left on the clock at each clear.
     public internal(set) var timePoints = 0
+    /// Clean Hands bonuses earned mid-game (when emptying the hand deals a new one).
+    public internal(set) var cleanHandsPoints = 0
+    /// Bonuses for filling the Turbo meter (its pipes count in `pipePoints`).
+    public internal(set) var turboPoints = 0
     /// Bonus for the way the game was won (0 until won).
     public internal(set) var winBonus = 0
     /// Bonus points from achievements.
@@ -29,7 +33,7 @@ public struct Score: Hashable, Codable, Sendable {
 
     public init() {}
 
-    public var total: Int { pipePoints + timePoints + winBonus + achievementPoints }
+    public var total: Int { pipePoints + timePoints + cleanHandsPoints + turboPoints + winBonus + achievementPoints }
 }
 
 /// Counters the engine keeps for streaks, and the simulator reads for metrics.
@@ -50,6 +54,16 @@ public struct GameStats: Hashable, Codable, Sendable {
     public internal(set) var twoCardStreak = 0
     /// Plays refused (wrong value, bad cards). They cost only time.
     public internal(set) var rejectedPlays = 0
+    /// Times the hand was emptied and dealt again.
+    public internal(set) var cleanHands = 0
+    /// Times a full hand with no play was thrown away and dealt again.
+    public internal(set) var handBursts = 0
+    /// Wild cards played.
+    public internal(set) var wildsPlayed = 0
+    /// Times the Turbo meter filled.
+    public internal(set) var turbos = 0
+    /// Pipes cleared for free by Turbo.
+    public internal(set) var turboPipes = 0
 
     public init() {}
 }

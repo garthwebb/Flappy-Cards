@@ -7,12 +7,15 @@ struct GameView: View {
     let model: GameModel
     let onRestart: () -> Void
     let onMenu: () -> Void
+    let onPlayLevel: (Level) -> Void
     @State private var scene: FlightScene
 
-    init(model: GameModel, onRestart: @escaping () -> Void, onMenu: @escaping () -> Void) {
+    init(model: GameModel, onRestart: @escaping () -> Void, onMenu: @escaping () -> Void,
+         onPlayLevel: @escaping (Level) -> Void) {
         self.model = model
         self.onRestart = onRestart
         self.onMenu = onMenu
+        self.onPlayLevel = onPlayLevel
         _scene = State(initialValue: FlightScene(model: model))
     }
 
@@ -25,19 +28,40 @@ struct GameView: View {
                     HUDView(model: model, onMenu: onMenu)
                         .padding(.horizontal, 12)
                         .padding(.top, 4)
-                    if let banner = model.banner {
-                        Text(banner)
-                            .font(.system(.headline, design: .rounded).weight(.heavy))
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(.yellow, in: Capsule())
-                            .overlay(Capsule().stroke(.black.opacity(0.6), lineWidth: 2))
-                            .padding(.top, 56)
-                            .transition(.scale.combined(with: .opacity))
+                    if let banner = model.banner, banner.achievement == nil {
+                        VStack(spacing: 2) {
+                            Text(banner.title)
+                                .font(.system(.headline, design: .rounded).weight(.heavy))
+                            if let detail = banner.detail {
+                                Text(detail)
+                                    .font(.system(.caption, design: .rounded).weight(.semibold))
+                                    .multilineTextAlignment(.center)
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(.yellow, in: RoundedRectangle(cornerRadius: 18))
+                        .overlay(RoundedRectangle(cornerRadius: 18).stroke(.black.opacity(0.6), lineWidth: 2))
+                        .padding(.top, 56)
+                        .padding(.horizontal, 24)
+                        .id(banner.id)
+                        .transition(.scale.combined(with: .opacity))
                     }
                 }
                 .frame(height: geo.size.height * 0.46)
                 .animation(.spring(duration: 0.3), value: model.banner)
+
+                // The clock sits on the seam between the sky and the felt.
+                TimerBar(fraction: model.timeFraction, secondsLeft: model.secondsLeft)
+                    // Off to the side: Turbo's title uses the middle of the ground strip.
+                    .overlay(alignment: .trailing) {
+                        if let bonus = model.timeBonus {
+                            TimeBonusPop(seconds: bonus.seconds)
+                                .id(bonus.id)
+                                .padding(.trailing, 16)
+                        }
+                    }
+                    .zIndex(1)
 
                 TableView(model: model)
             }
@@ -51,16 +75,32 @@ struct GameView: View {
                     .allowsHitTesting(false)
             }
         }
+        .overlay {
+            if let burst = model.burst {
+                HandBurstView(burst: burst)
+                    .id(burst.id)
+                    .transition(.identity)
+            }
+        }
         .coordinateSpace(name: "table")
         .overlay {
+            // Achievements get the whole screen so they can fall, fly, and drop pieces.
+            if let banner = model.banner, let achievement = banner.achievement {
+                AchievementFlourish(achievement: achievement, points: banner.points, detail: banner.detail)
+                    .id(banner.id)
+            }
+        }
+        .overlay {
             if model.showResults {
-                ResultsView(model: model, onRestart: onRestart, onMenu: onMenu)
+                ResultsView(model: model, onRestart: onRestart, onMenu: onMenu, onPlayLevel: onPlayLevel)
                     .transition(.opacity)
             }
         }
         .animation(.easeOut(duration: 0.25), value: model.showResults)
         .sensoryFeedback(.impact(weight: .medium), trigger: model.flapCount)
         .sensoryFeedback(.error, trigger: model.crashCount)
+        .sensoryFeedback(.impact(weight: .heavy), trigger: model.burstCount)
+        .sensoryFeedback(.impact(weight: .heavy), trigger: model.turboCount)
         .sensoryFeedback(.warning, trigger: model.shakeCount)
         .sensoryFeedback(.selection, trigger: model.drawCount)
     }
@@ -71,43 +111,151 @@ extension Color {
     static let feltDark = Color(red: 0.08, green: 0.30, blue: 0.21)
 }
 
-/// Score, pipes left, and the timer bar.
+/// Score and pipes left. Everything stays clear of the pipe cards, which sit
+/// high on the scene for some values.
 struct HUDView: View {
     let model: GameModel
     let onMenu: () -> Void
 
     var body: some View {
-        VStack(spacing: 6) {
-            HStack {
-                Button(action: onMenu) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 14, weight: .bold))
-                        .padding(8)
-                        .background(.black.opacity(0.25), in: Circle())
-                }
-                .foregroundStyle(.white)
-                Spacer()
+        HStack(alignment: .top) {
+            Button(action: onMenu) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 14, weight: .bold))
+                    .padding(8)
+                    .background(.black.opacity(0.25), in: Circle())
+            }
+            .foregroundStyle(.white)
+            Spacer()
+            VStack(spacing: 2) {
                 Text("\(model.table.score.total)")
                     .font(.system(size: 34, weight: .black, design: .rounded))
                     .foregroundStyle(.white)
                     .shadow(color: .black, radius: 0, x: 2, y: 2)
                     .contentTransition(.numericText())
                     .animation(.default, value: model.table.score.total)
-                Spacer()
-                VStack(alignment: .trailing, spacing: 0) {
-                    Text("\(model.table.pipesRemaining)")
-                        .font(.system(size: 16, weight: .heavy, design: .rounded))
-                    Text("pipes left")
-                        .font(.system(size: 10, weight: .semibold))
-                }
-                .foregroundStyle(.white)
-                .shadow(color: .black.opacity(0.6), radius: 0, x: 1, y: 1)
+                if let limit = model.drawLimit { drawsLabel(limit) }
             }
-            TimerBar(fraction: model.timeFraction, secondsLeft: model.secondsLeft)
+            Spacer()
+            PipesLeftBadge(remaining: model.table.pipesRemaining)
         }
+    }
+
+    private func drawsLabel(_ limit: Int) -> some View {
+        let drawn = model.table.stats.totalDraws
+        return Text("Draws \(drawn) of \(limit)")
+            .font(.system(size: 12, weight: .heavy, design: .rounded))
+            .monospacedDigit()
+            .foregroundStyle(.white)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(drawn > limit ? Color.red.opacity(0.85) : Color.black.opacity(0.3), in: Capsule())
     }
 }
 
+/// The Turbo meter: three-card plays fill it, the clock drains it, and it goes
+/// away when empty.
+struct TurboMeter: View {
+    let fraction: Double
+
+    private var full: Bool { fraction >= 1 }
+    private static let width: CGFloat = 80
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "bolt.fill")
+                .font(.system(size: 13, weight: .black))
+                .foregroundStyle(.yellow)
+            ZStack(alignment: .leading) {
+                Capsule().fill(.black.opacity(0.35))
+                Rectangle()
+                    .fill(LinearGradient(colors: [.yellow, .orange, .red], startPoint: .leading, endPoint: .trailing))
+                    .mask(alignment: .leading) {
+                        Rectangle().frame(width: Self.width * min(1, max(0, fraction)))
+                    }
+                Text(full ? "TURBO!" : "Turbo")
+                    .font(.system(size: 10, weight: .black, design: .rounded))
+                    .foregroundStyle(.white)
+                    .shadow(color: .black, radius: 0, x: 1, y: 1)
+                    .frame(maxWidth: .infinity)
+            }
+            .frame(width: Self.width, height: 14)
+            .clipShape(Capsule())
+            .overlay(Capsule().stroke(.white.opacity(0.8), lineWidth: 1.5))
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(.black.opacity(0.3), in: Capsule())
+        .scaleEffect(full ? 1.12 : 1, anchor: .leading)
+        .animation(.spring(duration: 0.3), value: fraction)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Turbo meter")
+        .accessibilityValue("\(Int(fraction * 100)) percent")
+    }
+}
+
+/// "+5s" rising off the clock after a three-card play, then fading.
+struct TimeBonusPop: View {
+    let seconds: Int
+    @State private var rise: CGFloat = 0
+    @State private var scale: CGFloat = 0.3
+    @State private var opacity: Double = 1
+
+    var body: some View {
+        Text("+\(seconds)s")
+            .font(.system(size: 26, weight: .black, design: .rounded))
+            .foregroundStyle(.green)
+            .shadow(color: .black, radius: 0, x: 2, y: 2)
+            .fixedSize()
+            .scaleEffect(scale)
+            .offset(y: rise)
+            .opacity(opacity)
+            .allowsHitTesting(false)
+            .task {
+                withAnimation(.spring(duration: 0.35, bounce: 0.5)) { scale = 1; rise = -26 }
+                try? await Task.sleep(for: .seconds(1))
+                withAnimation(.easeIn(duration: 0.4)) { rise = -50; opacity = 0 }
+            }
+    }
+}
+
+/// How many pipes are left, big enough to read mid-flap. From 3 left it
+/// turns hot, pulses, and shakes each time one is cleared.
+struct PipesLeftBadge: View {
+    let remaining: Int
+    @State private var pulse = false
+
+    private var close: Bool { remaining <= 3 }
+
+    var body: some View {
+        VStack(spacing: -2) {
+            Text("\(remaining)")
+                .font(.system(size: 28, weight: .black, design: .rounded))
+                .monospacedDigit()
+                .contentTransition(.numericText(countsDown: true))
+            Text(remaining == 1 ? "pipe left" : "pipes left")
+                .font(.system(size: 10, weight: .heavy, design: .rounded))
+        }
+        .foregroundStyle(close ? .black : .white)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .background(
+            RoundedRectangle(cornerRadius: 10)
+                .fill(close ? AnyShapeStyle(Color.yellow) : AnyShapeStyle(Color.black.opacity(0.3)))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(close ? Color.orange : Color.white.opacity(0.6), lineWidth: close ? 3 : 1.5)
+        )
+        .scaleEffect(close && pulse ? 1.12 : 1)
+        .modifier(Shake(animatableData: close ? CGFloat(3 - remaining) : 0))
+        .animation(.linear(duration: 0.4), value: remaining)
+        .animation(close ? .easeInOut(duration: 0.45).repeatForever(autoreverses: true) : .default, value: pulse)
+        .onChange(of: close, initial: true) { _, isClose in pulse = isClose }
+    }
+}
+
+/// A full-width bar on the line between the flight scene and the table.
 struct TimerBar: View {
     let fraction: Double
     let secondsLeft: Double?
@@ -119,31 +267,34 @@ struct TimerBar: View {
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
-                Capsule().fill(.black.opacity(0.3))
-                Capsule().fill(color)
+                Rectangle().fill(Color.feltDark)
+                Rectangle().fill(color)
                     .frame(width: max(0, geo.size.width * fraction))
                 if let secondsLeft {
                     Text("\(Int(secondsLeft.rounded(.up)))s")
-                        .font(.system(size: 10, weight: .heavy, design: .rounded))
+                        .font(.system(size: 11, weight: .heavy, design: .rounded))
+                        .monospacedDigit()
                         .foregroundStyle(.white)
                         .shadow(color: .black, radius: 0, x: 1, y: 1)
                         .frame(maxWidth: .infinity)
                 }
             }
         }
-        .frame(height: 12)
-        .overlay(Capsule().stroke(.white.opacity(0.8), lineWidth: 1.5))
+        .frame(height: 14)
+        .overlay(alignment: .top) { Rectangle().fill(.black.opacity(0.55)).frame(height: 2) }
+        .overlay(alignment: .bottom) { Rectangle().fill(.black.opacity(0.35)).frame(height: 1) }
     }
 }
 
-/// Piles row, readout, play area, and the hand.
+/// Draw and discard piles, play area, and the hand. The pipe cards live on the
+/// pipes in the flight scene, and there is no "need" readout: the player reads
+/// the two pipe cards and does the math.
 struct TableView: View {
     let model: GameModel
 
     var body: some View {
         VStack(spacing: 10) {
             PilesRow(model: model)
-            Readout(model: model)
             PlayAreaView(model: model)
             Spacer(minLength: 0)
             HandView(model: model)
@@ -163,23 +314,18 @@ struct PilesRow: View {
     var body: some View {
         let game = model.table
         HStack(alignment: .bottom, spacing: 10) {
-            pile(title: "Bird at") {
-                if let card = game.currentPipe {
-                    CardView(card: card, kind: .pipe, size: CardMetrics.small)
-                } else {
-                    EmptyPileView(size: CardMetrics.small)
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Up to \(model.maxCards) cards\nApart = add\nOn top = subtract")
+                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.65))
+                    .fixedSize()
+                if model.turboRules != nil {
+                    // Keeps its place while empty so the hint doesn't jump.
+                    TurboMeter(fraction: model.turboFraction)
+                        .opacity(model.turboFraction > 0 ? 1 : 0)
+                        .animation(.easeOut(duration: 0.25), value: model.turboFraction > 0)
                 }
             }
-            pile(title: "Next gap") {
-                if let card = game.targetPipe {
-                    CardView(card: card, kind: .pipe, size: CardMetrics.small)
-                        .id(card.id)
-                        .transition(.asymmetric(insertion: .scale.combined(with: .opacity), removal: .opacity))
-                } else {
-                    EmptyPileView(size: CardMetrics.small)
-                }
-            }
-            .animation(.spring(duration: 0.35), value: game.targetPipe?.id)
 
             Spacer(minLength: 4)
 
@@ -233,45 +379,8 @@ struct PilesRow: View {
     }
 }
 
-/// "Need +5" and the value of the cards in the play area.
-struct Readout: View {
-    let model: GameModel
-
-    var body: some View {
-        let distance = model.table.distance ?? 0
-        HStack(spacing: 10) {
-            HStack(spacing: 4) {
-                Image(systemName: distance > 0 ? "arrow.up" : (distance < 0 ? "arrow.down" : "arrow.right"))
-                Text("Need \(distance.signed)")
-            }
-            .font(.system(size: 22, weight: .black, design: .rounded))
-            .foregroundStyle(.yellow)
-
-            if let play = model.currentPlay {
-                Text(expression(play))
-                    .font(.system(size: 18, weight: .bold, design: .rounded))
-                    .foregroundStyle(play.value == distance ? Color.green : Color.white)
-                    .monospacedDigit()
-            } else if distance == 0, model.isPlaying {
-                Text("Pass, or shed a pair")
-                    .font(.system(size: 14, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.85))
-            }
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    private func expression(_ play: Play) -> String {
-        switch play {
-        case .single(let card): "\(card.value) = \(play.value.signed)"
-        case .sum(let a, let b): "\(a.value) + \(b.value) = \(play.value.signed)"
-        case .difference(let rear, let front): "\(rear.value) \u{2212} \(front.value) = \(play.value.signed)"
-        default: play.description
-        }
-    }
-}
-
-/// Where cards are played. Apart = add, on top = subtract (back minus front).
+/// Where cards are played: up to three. Stacks sit apart and add; cards in a
+/// stack subtract in the order they were placed.
 struct PlayAreaView: View {
     let model: GameModel
 
@@ -286,14 +395,17 @@ struct PlayAreaView: View {
                 VStack(spacing: 4) {
                     Text("Drag or tap cards here")
                         .font(.system(size: 15, weight: .bold, design: .rounded))
-                    Text("Apart = add  \u{00B7}  On top = subtract")
+                    Text("A \u{2605} wild clears any pipe on its own")
                         .font(.system(size: 12, weight: .medium, design: .rounded))
+                    if let turbo = model.turboRules {
+                        Text("3-card plays: +\(Int(turbo.bonusSeconds))s and charge Turbo")
+                            .font(.system(size: 12, weight: .bold, design: .rounded))
+                            .foregroundStyle(.yellow.opacity(0.9))
+                    }
                 }
                 .foregroundStyle(.white.opacity(0.7))
-            } else if model.layout == .stacked, model.playArea.count == 2 {
-                stacked
             } else {
-                spread
+                stacks
             }
         }
         .frame(height: CardMetrics.size.height + 34)
@@ -305,29 +417,40 @@ struct PlayAreaView: View {
         .modifier(Shake(animatableData: CGFloat(model.shakeCount)))
         .animation(.linear(duration: 0.35), value: model.shakeCount)
         .animation(.spring(duration: 0.25), value: model.playArea)
-        .animation(.spring(duration: 0.25), value: model.layout)
     }
 
-    private var spread: some View {
-        HStack(spacing: 14) {
-            ForEach(Array(model.playArea.enumerated()), id: \.element.id) { index, card in
+    /// How far each card in a stack sits from the one under it.
+    private static let stackStep = CGSize(width: 22, height: 12)
+
+    private var stacks: some View {
+        HStack(spacing: 10) {
+            ForEach(Array(model.playArea.enumerated()), id: \.element.first?.id) { index, stack in
                 if index > 0 {
                     symbol("+")
                 }
-                playCard(card)
+                stackView(stack)
             }
         }
     }
 
-    private var stacked: some View {
-        ZStack(alignment: .topLeading) {
-            playCard(model.playArea[0])
-            playCard(model.playArea[1])
-                .offset(x: 26, y: 16)
-            symbol("\u{2212}")
-                .offset(x: 70, y: -6)
+    private func stackView(_ stack: [Card]) -> some View {
+        let step = Self.stackStep
+        let extra = CGFloat(stack.count - 1)
+        return ZStack(alignment: .topLeading) {
+            ForEach(Array(stack.enumerated()), id: \.element.id) { layer, card in
+                playCard(card)
+                    .offset(x: step.width * CGFloat(layer), y: step.height * CGFloat(layer))
+                if layer > 0 {
+                    symbol("\u{2212}")
+                        .scaleEffect(0.8)
+                        .offset(x: step.width * CGFloat(layer) + CardMetrics.size.width - 18,
+                                y: step.height * CGFloat(layer) - 10)
+                }
+            }
         }
-        .frame(width: CardMetrics.size.width + 26, height: CardMetrics.size.height + 16, alignment: .topLeading)
+        .frame(width: CardMetrics.size.width + step.width * extra,
+               height: CardMetrics.size.height + step.height * extra,
+               alignment: .topLeading)
     }
 
     private func symbol(_ text: String) -> some View {
@@ -363,16 +486,29 @@ struct PlayAreaView: View {
 struct HandView: View {
     let model: GameModel
 
+    /// Gap between hand cards; negative when they have to overlap to fit.
+    static func spacing(count: Int, width: CGFloat) -> CGFloat {
+        guard count > 1 else { return 0 }
+        return min(6, (width - CardMetrics.size.width) / CGFloat(count - 1) - CardMetrics.size.width)
+    }
+
     var body: some View {
         GeometryReader { geo in
             let cards = model.handCards
-            let width = CardMetrics.size.width
-            let spacing: CGFloat = cards.count > 1
-                ? min(6, (geo.size.width - width) / CGFloat(cards.count - 1) - width)
-                : 0
-            HStack(spacing: spacing) {
+            HStack(spacing: Self.spacing(count: cards.count, width: geo.size.width)) {
                 ForEach(cards, id: \.id) { card in
+                    let missed = model.missedCardIDs.contains(card.id)
                     CardView(card: card)
+                        .overlay {
+                            if missed {
+                                RoundedRectangle(cornerRadius: 7)
+                                    .strokeBorder(.yellow, lineWidth: 4)
+                                    .shadow(color: .yellow, radius: 8)
+                            }
+                        }
+                        .scaleEffect(missed ? 1.12 : 1)
+                        .offset(y: missed ? -30 : 0)
+                        .zIndex(missed ? 1 : 0)
                         .opacity(model.dragging == card ? 0 : 1)
                         .onTapGesture { model.tapHandCard(card) }
                         .gesture(
@@ -385,13 +521,44 @@ struct HandView: View {
             }
             .frame(width: geo.size.width, height: geo.size.height)
             .animation(.spring(duration: 0.3), value: cards.map(\.id))
+            .animation(.spring(response: 0.35, dampingFraction: 0.55), value: model.missedCardIDs)
+            // A burst swaps in a fresh row, so the old cards vanish here at once
+            // (HandBurstView flies them off) instead of sliding down.
+            .id(model.burstCount)
+            .transition(.identity)
         }
         .frame(height: CardMetrics.size.height + 8)
+        .onGeometryChange(for: CGRect.self) { proxy in
+            proxy.frame(in: .named("table"))
+        } action: { frame in
+            model.handFrame = frame
+        }
+        .overlay(alignment: .top) {
+            if let missed = model.missedPlay {
+                Text("You had it: \(missed.displayText)")
+                    .font(.system(size: 15, weight: .heavy, design: .rounded))
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5)
+                    .background(.yellow, in: Capsule())
+                    .offset(y: -66)
+                    .transition(.scale.combined(with: .opacity))
+            }
+        }
+        .animation(.spring(duration: 0.3), value: model.missedPlay)
         .overlay(alignment: .topTrailing) {
-            Text("\(model.table.hand.count) in hand")
+            Text(handCount)
                 .font(.system(size: 10, weight: .bold, design: .rounded))
                 .foregroundStyle(.white.opacity(0.7))
                 .offset(y: -14)
         }
+    }
+
+    /// "7 of 10 in hand", or just the count when there is no limit.
+    private var handCount: String {
+        let game = model.table
+        let count = model.burst == nil ? game.hand.count : 0
+        guard let limit = game.config.maxHandSize else { return "\(count) in hand" }
+        return "\(count) of \(limit) in hand"
     }
 }

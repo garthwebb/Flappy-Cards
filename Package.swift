@@ -9,6 +9,7 @@ let package = Package(
     ],
     targets: [
         .target(name: "FlappyCardsCore"),
+        .executableTarget(name: "FlappySim", dependencies: ["FlappyCardsCore"]),
         .testTarget(name: "FlappyCardsCoreTests", dependencies: ["FlappyCardsCore"]),
     ]
 )
